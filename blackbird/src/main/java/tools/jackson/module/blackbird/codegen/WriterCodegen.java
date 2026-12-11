@@ -1,11 +1,15 @@
 package tools.jackson.module.blackbird.codegen;
 
+import java.lang.constant.ClassDesc;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 import tools.jackson.core.SerializableString;
@@ -13,8 +17,12 @@ import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.ser.BeanPropertyWriter;
 import tools.jackson.databind.ser.PropertyWriter;
 import tools.jackson.databind.ser.bean.BeanSerializerBase;
+import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
+import tools.jackson.module.blackbird.codegen.StaticLinkage.Link;
+import tools.jackson.module.blackbird.internal.CodecArguments;
 import tools.jackson.module.blackbird.internal.GeneratedWriterBase;
+import tools.jackson.module.blackbird.internal.WriteHelpers;
 
 /**
  * Defines the hidden-class serializer for one bean: assembles the class data
@@ -23,15 +31,29 @@ import tools.jackson.module.blackbird.internal.GeneratedWriterBase;
  * defines the class in this package. Property values load through constant
  * (Object)eV MethodHandles (see {@link MemberHandles}), so the generated
  * bytecode never names the bean class.
+ *<p>
+ * STATIC linkage ({@link #provide}): the same plan as an ordinary class whose
+ * data entries are final fields, filled by position from {@link CodecArguments},
+ * and whose accesses are direct ({@link StaticLinkage}); a {@link StaticCodecs}
+ * supplies its class.
  */
 public final class WriterCodegen
 {
     public enum WKind { STRING, INT, LONG, BOOLEAN, CHILD, STOCK }
 
     // handle loads the property value from the bean, erased to (Object)eV
-    // (a getter call or a field read); null for STOCK.
+    // (a getter call or a field read); null for STOCK. link: STATIC linkage's
+    // access, in place of handle. child: the generated writer of the value (in
+    // STATIC, any bean serializer).
     public record GenWProp(WKind kind, PropertyWriter stock,
-            SerializableString name, GeneratedWriterBase child, MethodHandle handle) {}
+            SerializableString name, BeanSerializerBase child, MethodHandle handle,
+            Link link)
+    {
+        public GenWProp(WKind kind, PropertyWriter stock, SerializableString name,
+                BeanSerializerBase child, MethodHandle handle) {
+            this(kind, stock, name, child, handle, null);
+        }
+    }
 
     /**
      * Everything the bytecode emitter needs; the String arrays hold the
@@ -39,11 +61,13 @@ public final class WriterCodegen
      * no such entry). nativePolyWrites: emit a serializeWithType override
      * matching stock BeanSerializerBase's WritableTypeId flow; false (a
      * {@code @JsonTypeId} property exists, whose value feeds the type id)
-     * keeps the base forwarding.
+     * keeps the base forwarding. staticForm: null for HIDDEN; for STATIC, the data
+     * fields and member links (handleName then names links).
      */
     record Plan(String className, List<GenWProp> props, String[] stockName,
             String[] nameName, String[] childName, String[] selfName, String[] handleName,
-            ViewStrategy views, boolean includeByDefault, boolean nativePolyWrites) {}
+            ViewStrategy views, boolean includeByDefault, boolean nativePolyWrites,
+            StaticLinkage.Form staticForm) {}
 
     /**
      * The binary name of the class that holds the write helpers of all
@@ -100,7 +124,7 @@ public final class WriterCodegen
         String className = definer.lookupClass().getPackageName()
                 + ".BBWriter_" + ReaderCodegen.codecName(beanClass);
         byte[] bytes = ClassFileEmitters.emit(new Plan(className, props, stockName, nameName,
-                childName, selfName, handleName, views, includeByDefault, nativePolyWrites));
+                childName, selfName, handleName, views, includeByDefault, nativePolyWrites, null));
         if (bytes == null) {
             CodegenDebug.log("writer gate: a generated method is over "
                     + ClassFileEmitters.MAX_METHOD_BYTES + " bytes");
@@ -122,6 +146,94 @@ public final class WriterCodegen
         } catch (Throwable t) {
             throw new IllegalStateException("cannot instantiate generated writer", t);
         }
+    }
+
+    /** STATIC linkage: the codec of the plan from codecs, or null (stock). */
+    @SuppressWarnings("unchecked")
+    public static ValueSerializer<Object> provide(StaticCodecs codecs, Class<?> beanClass,
+            List<GenWProp> props, BeanSerializerBase fallback, ViewStrategy views,
+            boolean includeByDefault, boolean nativePolyWrites)
+            throws ReflectiveOperationException {
+        int n = props.size();
+        String[] stockName = new String[n];
+        String[] nameName = new String[n];
+        String[] childName = new String[n];
+        String[] selfName = new String[n];
+        String[] handleName = new String[n];
+        List<String> fieldNames = new ArrayList<>();
+        List<ClassDesc> fieldTypes = new ArrayList<>();
+        List<Object> data = new ArrayList<>();
+        Map<String, Link> links = new LinkedHashMap<>();
+        // WriteHelpers: the internal class a writer calls besides its base.
+        List<Class<?>> linked = new ArrayList<>(List.of(beanClass, WriteHelpers.class));
+        Set<Integer> viewed = new HashSet<>();
+        StringJoiner layout = new StringJoiner(",");
+        StringBuilder arms = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            GenWProp p = props.get(i);
+            layout.add(p.stock().getName() + "=" + p.kind());
+            // Positional names: a renamed property changes data, not bytes.
+            stockName[i] = field(fieldNames, fieldTypes, data, "w" + i, PropertyWriter.class,
+                    p.stock());
+            if (p.name() != null) {
+                nameName[i] = field(fieldNames, fieldTypes, data, "n" + i,
+                        SerializableString.class, p.name());
+            }
+            if (p.child() != null) {
+                childName[i] = field(fieldNames, fieldTypes, data, "c" + i,
+                        BeanSerializerBase.class, p.child());
+                selfName[i] = field(fieldNames, fieldTypes, data, "s" + i,
+                        BeanPropertyWriter.class,
+                        GeneratedWriterBase.selfReferenceWriter((BeanPropertyWriter) p.stock()));
+            }
+            arms.append('|').append(i).append(':').append(p.kind());
+            if (p.link() != null) {
+                handleName[i] = "get" + i;
+                links.put(handleName[i], p.link());
+                StaticCodecs.addLinked(linked, p.link().member());
+                arms.append(':').append(p.link().key());
+            }
+            if (views == ViewStrategy.MASK) {
+                // Once: getViews() may be user code, and the bytes follow the key.
+                boolean v = hasDeclaredViews(p);
+                if (v) {
+                    viewed.add(i);
+                }
+                arms.append(v ? ":viewed" : ":unviewed");
+            }
+        }
+        StaticLinkage.Form form = new StaticLinkage.Form(List.copyOf(fieldNames),
+                List.copyOf(fieldTypes), Map.copyOf(links), Set.copyOf(viewed));
+        String key = StaticLinkage.KEY_START
+                + "|codec=writer|linkage=STATIC|bean=" + StaticLinkage.framed(beanClass.getName())
+                + "|views=" + views
+                + (views == ViewStrategy.MASK ? "|includeByDefault=" + includeByDefault : "")
+                + "|nativePolyWrites=" + nativePolyWrites
+                + "|arms=" + n + arms
+                + "|data=" + form.key();
+        String className = StaticLinkage.className("BBWriter", beanClass, key);
+        Plan plan = new Plan(className, props, stockName, nameName, childName, selfName,
+                handleName, views, includeByDefault, nativePolyWrites, form);
+        return (ValueSerializer<Object>) codecs.codec(new StaticCodecs.Plan(beanClass,
+                Direction.SERIALIZER, key,
+                className, () -> ClassFileEmitters.emit(plan),
+                new CodecArguments(fallback, null, layout.toString(), data.toArray()),
+                GeneratedWriterBase.class, linked));
+    }
+
+    static String field(List<String> names, List<ClassDesc> types, List<Object> data,
+            String name, Class<?> type, Object value) {
+        names.add(name);
+        types.add(StaticLinkage.describe(type));
+        data.add(value);
+        return name;
+    }
+
+    // The properties MASK emits the omitted-property path for (shared by the
+    // emitter and the STATIC plan key).
+    static boolean hasDeclaredViews(GenWProp prop) {
+        return prop.stock() instanceof BeanPropertyWriter bpw
+                && bpw.getViews() != null && bpw.getViews().length > 0;
     }
 
     // A normal class, not a hidden one, so that the hidden writers can name

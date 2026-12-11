@@ -9,6 +9,7 @@ import tools.jackson.databind.deser.ValueDeserializerModifier;
 import tools.jackson.databind.deser.bean.BeanDeserializer;
 import tools.jackson.databind.deser.bean.BuilderBasedDeserializer;
 import tools.jackson.databind.introspect.BeanPropertyDefinition;
+import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
 
@@ -24,9 +25,18 @@ public class BBDeserializerModifier extends ValueDeserializerModifier
 {
     private static final long serialVersionUID = 1L;
 
+    // Null: HIDDEN linkage (generate); otherwise the source of STATIC codecs
+    private final StaticCodecs _staticCodecs;
+
     // Member access rides databind's own fixAccess (see MemberHandles), so
     // no lookup is needed.
-    public BBDeserializerModifier() { }
+    public BBDeserializerModifier() {
+        _staticCodecs = null;
+    }
+
+    public BBDeserializerModifier(StaticCodecs staticCodecs) {
+        _staticCodecs = staticCodecs;
+    }
 
     @Override
     public ValueDeserializer<?> modifyDeserializer(DeserializationConfig config,
@@ -90,9 +100,10 @@ public class BBDeserializerModifier extends ValueDeserializerModifier
             }
         }
         if (deserializer instanceof BuilderBasedDeserializer builder) {
-            return new BBBuilderPlaceholder(builder, declaresViews);
+            return new BBBuilderPlaceholder(builder, declaresViews, _staticCodecs);
         }
-        return new BBReaderPlaceholder((BeanDeserializer) deserializer, declaresViews);
+        return new BBReaderPlaceholder((BeanDeserializer) deserializer, declaresViews,
+                _staticCodecs);
     }
 
     private static ValueDeserializer<?> skip(BeanDescription.Supplier beanDescRef,

@@ -9,6 +9,7 @@ import tools.jackson.databind.ser.BeanSerializer;
 import tools.jackson.databind.ser.UnrolledBeanSerializer;
 import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.databind.ser.bean.BeanSerializerBase;
+import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
 
@@ -21,9 +22,18 @@ public class BBSerializerModifier extends ValueSerializerModifier
 {
     private static final long serialVersionUID = 1L;
 
+    // Null: HIDDEN linkage (generate); otherwise the source of STATIC codecs
+    private final StaticCodecs _staticCodecs;
+
     // Member access rides databind's own fixAccess (see MemberHandles), so
     // no lookup is needed.
-    public BBSerializerModifier() { }
+    public BBSerializerModifier() {
+        _staticCodecs = null;
+    }
+
+    public BBSerializerModifier(StaticCodecs staticCodecs) {
+        _staticCodecs = staticCodecs;
+    }
 
     @Override
     public ValueSerializer<?> modifySerializer(SerializationConfig config,
@@ -61,7 +71,7 @@ public class BBSerializerModifier extends ValueSerializerModifier
                 && beanClass.getEnclosingClass() != null) {
             return skip(beanDescRef, serializer, "non-static inner class");
         }
-        return new BBWriterPlaceholder((BeanSerializerBase) serializer);
+        return new BBWriterPlaceholder((BeanSerializerBase) serializer, _staticCodecs);
     }
 
     private static ValueSerializer<?> skip(BeanDescription.Supplier beanDescRef,
