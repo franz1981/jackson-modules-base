@@ -22,7 +22,6 @@ import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
 import tools.jackson.module.blackbird.codegen.StaticLinkage.Link;
 import tools.jackson.module.blackbird.internal.CodecArguments;
 import tools.jackson.module.blackbird.internal.GeneratedWriterBase;
-import tools.jackson.module.blackbird.internal.WriteHelpers;
 
 /**
  * Defines the hidden-class serializer for one bean: assembles the class data
@@ -164,8 +163,8 @@ public final class WriterCodegen
         List<ClassDesc> fieldTypes = new ArrayList<>();
         List<Object> data = new ArrayList<>();
         Map<String, Link> links = new LinkedHashMap<>();
-        // WriteHelpers: the internal class a writer calls besides its base.
-        List<Class<?>> linked = new ArrayList<>(List.of(beanClass, WriteHelpers.class));
+        List<Class<?>> linked = new ArrayList<>(StaticCodecs.NAMED);
+        linked.add(beanClass);
         Set<Integer> viewed = new HashSet<>();
         StringJoiner layout = new StringJoiner(",");
         StringBuilder arms = new StringBuilder();
@@ -224,7 +223,7 @@ public final class WriterCodegen
     static String field(List<String> names, List<ClassDesc> types, List<Object> data,
             String name, Class<?> type, Object value) {
         names.add(name);
-        types.add(StaticLinkage.describe(type));
+        types.add(Descs.of(type));
         data.add(value);
         return name;
     }

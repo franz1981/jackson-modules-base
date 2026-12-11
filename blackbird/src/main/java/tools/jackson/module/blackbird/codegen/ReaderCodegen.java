@@ -244,7 +244,8 @@ public final class ReaderCodegen
         List<ClassDesc> fieldTypes = new ArrayList<>();
         List<Object> data = new ArrayList<>();
         Map<String, Link> links = new LinkedHashMap<>();
-        List<Class<?>> linked = new ArrayList<>(List.of(beanClass));
+        List<Class<?>> linked = new ArrayList<>(StaticCodecs.NAMED);
+        linked.add(beanClass);
         StringJoiner layout = new StringJoiner(",");
         StringBuilder arms = new StringBuilder();
         WriterCodegen.field(fieldNames, fieldTypes, data, "matcher", PropertyNameMatcher.class,

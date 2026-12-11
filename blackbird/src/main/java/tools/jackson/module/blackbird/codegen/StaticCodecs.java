@@ -6,11 +6,17 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
 
 import tools.jackson.databind.util.NativeImageUtil;
 import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
+import tools.jackson.module.blackbird.internal.ClassDataBootstrap;
 import tools.jackson.module.blackbird.internal.CodecArguments;
+import tools.jackson.module.blackbird.internal.GeneratedBuilderBase;
+import tools.jackson.module.blackbird.internal.GeneratedReaderBase;
+import tools.jackson.module.blackbird.internal.GeneratedWriterBase;
+import tools.jackson.module.blackbird.internal.WriteHelpers;
 
 /**
  * Where a module in STATIC linkage gets its codecs. A codec is HIDDEN, a
@@ -28,11 +34,37 @@ public interface StaticCodecs
     /** The codec of the plan (an instance of its class), or null: the bean stays stock. */
     Object codec(Plan plan) throws ReflectiveOperationException;
 
+    // Every class but the bean's and the JDK's that generated code can name:
+    // the emitters name classes only through Descs.of, which refuses others.
+    List<Class<?>> NAMED = List.of(tools.jackson.core.JsonGenerator.class,
+            tools.jackson.core.JsonParser.class, tools.jackson.core.JsonToken.class,
+            tools.jackson.core.SerializableString.class,
+            tools.jackson.core.sym.PropertyNameMatcher.class,
+            tools.jackson.core.type.WritableTypeId.class,
+            tools.jackson.databind.DeserializationContext.class,
+            tools.jackson.databind.DeserializationFeature.class,
+            tools.jackson.databind.SerializationContext.class,
+            tools.jackson.databind.ValueDeserializer.class,
+            tools.jackson.databind.deser.NullValueProvider.class,
+            tools.jackson.databind.deser.SettableBeanProperty.class,
+            tools.jackson.databind.deser.UnresolvedForwardReference.class,
+            tools.jackson.databind.deser.ValueInstantiator.class,
+            tools.jackson.databind.deser.bean.BeanDeserializer.class,
+            tools.jackson.databind.deser.bean.BeanPropertyMap.class,
+            tools.jackson.databind.deser.bean.BuilderBasedDeserializer.class,
+            tools.jackson.databind.deser.impl.NullsConstantProvider.class,
+            tools.jackson.databind.jsontype.TypeSerializer.class,
+            tools.jackson.databind.ser.BeanPropertyWriter.class,
+            tools.jackson.databind.ser.PropertyWriter.class,
+            tools.jackson.databind.ser.bean.BeanSerializerBase.class,
+            CodecArguments.class, ClassDataBootstrap.class, GeneratedBuilderBase.class,
+            GeneratedReaderBase.class, GeneratedWriterBase.class, WriteHelpers.class);
+
     /**
      * A codec as Blackbird plans it: the key covers everything the class
      * bytes depend on, and the class name carries the bean name and a digest
-     * of the key. linked: the classes the codec links (the bean, and the
-     * declaring classes and descriptor types of its members).
+     * of the key. linked: the classes the codec links (NAMED, the bean, and
+     * the declaring classes and descriptor types of its members).
      */
     record Plan(Class<?> beanClass, Direction direction, String key, String className,
             Supplier<byte[]> emitter, CodecArguments args, Class<?> base,
