@@ -65,6 +65,10 @@ public interface StaticCodecs
                     }
                     if (!c.isPrimitive()
                             && Class.forName(c.getName(), false, codecClass.getClassLoader()) != c) {
+                        String type = c.getName();
+                        CodegenDebug.log(() -> direction + " prebaked codec of "
+                                + beanClass.getName() + " not found: its class loader resolves "
+                                + type + " to another class");
                         return null;
                     }
                 }
