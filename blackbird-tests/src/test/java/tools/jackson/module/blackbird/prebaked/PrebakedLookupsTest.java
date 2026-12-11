@@ -196,9 +196,9 @@ public class PrebakedLookupsTest
         return module.prebakedCodecs();
     }
 
-    // A mapper comes back from JDK serialization with withPrebakedCodecs() of
-    // the reading thread: its codecs where that thread's loader sees them,
-    // else stock, as a run-time module generates its codecs where it is read.
+    // A mapper comes back from JDK serialization with withPrebakedCodecs():
+    // the stream names no class loader, and the reading thread's is not used,
+    // so codecs that only the writer's given loader sees are not found.
     @Test
     public void mapperSurvivesJdkSerialization() throws Exception {
         ClassLoader loader = bakedLoader();
@@ -221,10 +221,8 @@ public class PrebakedLookupsTest
                     mapper.readValue("{\"n\":3}", GenerateModels.Good.class)));
             PrebakedCodecs codecs = mapper.registeredModules().stream()
                     .map(m -> ((BlackbirdModule) m).prebakedCodecs()).findFirst().orElseThrow();
-            assertEquals(reader == loader, found(codecs, GenerateModels.Good.class,
-                    Direction.SERIALIZER));
-            assertEquals(reader == loader, found(codecs, GenerateModels.Good.class,
-                    Direction.DESERIALIZER));
+            assertFalse(found(codecs, GenerateModels.Good.class, Direction.SERIALIZER));
+            assertFalse(found(codecs, GenerateModels.Good.class, Direction.DESERIALIZER));
         }
     }
 

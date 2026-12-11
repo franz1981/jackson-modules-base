@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * The production path in a test: StaticCodecGenerator.generate, its files
  * written to a directory, a class loader over that directory, and
- * BlackbirdModule.withPrebakedCodecs() with that loader as the thread
- * context class loader.
+ * BlackbirdModule.withPrebakedCodecs(ClassLoader) with that loader.
  */
 public final class Prebake
 {
@@ -51,16 +50,9 @@ public final class Prebake
         return new URLClassLoader(new URL[] { dir.toUri().toURL() }, Prebake.class.getClassLoader());
     }
 
-    /** BlackbirdModule.withPrebakedCodecs(), made with loader as the context class loader. */
+    /** BlackbirdModule.withPrebakedCodecs(loader): the codecs come from loader. */
     public static BlackbirdModule module(ClassLoader loader) {
-        Thread t = Thread.currentThread();
-        ClassLoader old = t.getContextClassLoader();
-        t.setContextClassLoader(loader);
-        try {
-            return BlackbirdModule.withPrebakedCodecs();
-        } finally {
-            t.setContextClassLoader(old);
-        }
+        return BlackbirdModule.withPrebakedCodecs(loader);
     }
 
     /** The bean class names of codec class names (inverse of the codec class naming). */

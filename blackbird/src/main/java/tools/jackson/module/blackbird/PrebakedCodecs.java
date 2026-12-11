@@ -12,9 +12,10 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
 /**
  * The codecs of a module from {@link BlackbirdModule#withPrebakedCodecs()},
  * and the record of their use. A bean's codec is the class its plan names,
- * from the module's class loader; one that is missing, fails to load or
- * initialize, has another base class or links other classes than the bean's
- * is not found (the bean stays stock). A {@link VirtualMachineError} is rethrown.
+ * from the bean's class loader or the one the module was given; one that is
+ * missing, fails to load or initialize, has another base class or links other
+ * classes than the bean's is not found (the bean stays stock). A
+ * {@link VirtualMachineError} is rethrown.
  *
  * @since 3.4
  */
@@ -44,11 +45,18 @@ public final class PrebakedCodecs
         };
     }
 
-    // The shipped codecs visible to the loader; any failure but the JVM's own is a miss.
-    static StaticCodecs shipped(ClassLoader loader) {
-        exportInternal(loader);
+    // The shipped codecs, through codecLoader or else the bean class's own
+    // loader (Blackbird's for the bootstrap loader), never a loader of the
+    // calling thread. Any failure but the JVM's own is a miss.
+    static StaticCodecs shipped(ClassLoader codecLoader) {
         return plan -> {
             try {
+                ClassLoader loader = (codecLoader != null) ? codecLoader
+                        : plan.beanClass().getClassLoader();
+                if (loader == null) {
+                    loader = PrebakedCodecs.class.getClassLoader();
+                }
+                exportInternal(loader);
                 return plan.instantiate(Class.forName(plan.className(), false, loader));
             } catch (VirtualMachineError e) {
                 throw e;
@@ -60,12 +68,13 @@ public final class PrebakedCodecs
         };
     }
 
-    // On the module path, codec classes (in unnamed modules) need the
-    // internal package, which Blackbird does not export.
+    // On the module path, a codec class (in the unnamed module of its loader)
+    // extends the internal package, which Blackbird does not export: exported
+    // to the loader a lookup goes through, before the class loads.
     static void exportInternal(ClassLoader loader) {
         Module blackbird = PrebakedCodecs.class.getModule();
-        for (ClassLoader l = loader; blackbird.isNamed() && l != null; l = l.getParent()) {
-            blackbird.addExports("tools.jackson.module.blackbird.internal", l.getUnnamedModule());
+        if (blackbird.isNamed()) {
+            blackbird.addExports("tools.jackson.module.blackbird.internal", loader.getUnnamedModule());
         }
     }
 

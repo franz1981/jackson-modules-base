@@ -43,13 +43,9 @@ public class JpmsPrebakedTest
             Files.createDirectories(p.getParent());
             Files.write(p, f.getValue());
         }
-        Thread t = Thread.currentThread();
-        ClassLoader old = t.getContextClassLoader();
         try (URLClassLoader loader = new URLClassLoader(new URL[] { dir.toUri().toURL() },
                 getClass().getClassLoader())) {
-            t.setContextClassLoader(loader);
-            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
-            t.setContextClassLoader(old);
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs(loader);
             ObjectMapper prebaked = JsonMapper.builder().addModule(module).build();
             ObjectMapper plain = JsonMapper.builder().build();
             for (Class<?> bean : beans) {
@@ -61,8 +57,6 @@ public class JpmsPrebakedTest
                     new Lookup(open, Direction.DESERIALIZER, true)),
                     module.prebakedCodecs().lookups().stream()
                             .filter(l -> l.beanClassName().equals(open)).toList());
-        } finally {
-            t.setContextClassLoader(old);
         }
     }
 }

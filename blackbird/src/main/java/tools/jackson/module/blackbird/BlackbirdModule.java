@@ -78,9 +78,11 @@ public class BlackbirdModule extends JacksonModule
     /**
      * A module that defines no class at run time: each bean uses the codec
      * class that {@link StaticCodecGenerator} generated for its plan, loaded
-     * through the caller's thread context class loader (or else Blackbird's),
-     * and otherwise the stock (de)serializer. Module discovery, before or
-     * after it, adds a module that installs nothing next to it.
+     * through the bean class's own class loader (Blackbird's for a class of
+     * the bootstrap loader), and otherwise the stock (de)serializer. Nothing
+     * is read from the calling thread, and the module keeps no class loader.
+     * Module discovery, before or after it, adds a module that installs
+     * nothing next to it.
      *<p>
      * It needs a single Blackbird among the application's class loaders. With
      * another copy, a run-time module of that copy (from module discovery, say)
@@ -91,13 +93,25 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs() {
-        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
-        return new BlackbirdModule(PrebakedCodecs.shipped(
-                (tccl != null) ? tccl : BlackbirdModule.class.getClassLoader()));
+        return new BlackbirdModule(PrebakedCodecs.shipped(null));
     }
 
-    // Read back as withPrebakedCodecs() of the reading thread, as a run-time
-    // module generates its codecs where it is read.
+    /**
+     * As {@link #withPrebakedCodecs()}, but every codec class is loaded
+     * through the given class loader, which the module keeps: for codecs that
+     * the beans' own loaders do not see. A class it returns under a codec's
+     * name serves that bean's values, so give only a loader whose classes the
+     * application trusts.
+     *
+     * @since 3.4
+     */
+    public static BlackbirdModule withPrebakedCodecs(ClassLoader codecLoader) {
+        return new BlackbirdModule(PrebakedCodecs.shipped(
+                java.util.Objects.requireNonNull(codecLoader, "codecLoader")));
+    }
+
+    // Read back as withPrebakedCodecs(), whichever form was written: a stream
+    // names no class loader, and reading takes none from the thread.
     private Object writeReplace() {
         return (_codecs != null) ? new Prebaked() : this;
     }
