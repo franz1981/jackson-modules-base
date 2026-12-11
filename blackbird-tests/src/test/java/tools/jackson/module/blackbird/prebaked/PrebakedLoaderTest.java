@@ -13,6 +13,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import tools.jackson.core.JsonToken;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonPOJOBuilder;
@@ -29,9 +30,8 @@ import static tools.jackson.module.blackbird.testutil.Outcomes.attempt;
 /**
  * A shipped codec is used only if its class loader resolves the classes it
  * links (the superclass declaring a linked field, the types in a linked
- * member's descriptor, Blackbird's WriteHelpers) to the classes the mapper
- * resolved; otherwise the
- * bean stays stock.
+ * member's descriptor, the Jackson and Blackbird classes generated code names)
+ * to the classes the mapper resolved; otherwise the bean stays stock.
  */
 public class PrebakedLoaderTest
 {
@@ -184,6 +184,15 @@ public class PrebakedLoaderTest
     public void writeHelpersDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Bean.class, WriteHelpers.class, Bean.class,
                 m -> () -> m.writeValueAsString(new Bean()));
+    }
+
+    // A reader's loader with another copy of a Jackson class that only the
+    // generated code names (it reads tokens): without the check, the first
+    // read threw a LinkageError.
+    @Test
+    public void jacksonClassDefinedAgainNotUsed() throws Exception {
+        assertDescriptorTypeCopyNotUsed(Bean.class, JsonToken.class, Bean.class,
+                m -> () -> m.writeValueAsString(m.readValue("{\"y\":5,\"x\":7}", Bean.class)));
     }
 
     @Test

@@ -1,7 +1,19 @@
 package tools.jackson.module.blackbird.testutil;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.MethodTypeEntry;
+import java.lang.classfile.constantpool.NameAndTypeEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import tools.jackson.module.blackbird.BlackbirdModule;
 import tools.jackson.module.blackbird.codegen.StaticCodecs;
@@ -82,6 +94,7 @@ public final class StaticCodecsTestMode implements StaticCodecs, java.io.Seriali
             if (bytes == null) {
                 return null;
             }
+            checkNamed(plan, bytes);
             Class<?> codecClass = new TestCodecLoader(beanClass.getClassLoader())
                     .define(plan.className(), bytes);
             entry = new Entry(plan.key(), codecClass, bytes);
@@ -99,6 +112,40 @@ public final class StaticCodecsTestMode implements StaticCodecs, java.io.Seriali
         }
         // The checks and the instantiation of the shipped path (null: a miss).
         return plan.instantiate(entry.codecClass());
+    }
+
+    private static final Pattern CLASS_IN_DESCRIPTOR = Pattern.compile("L([^;]*);");
+
+    // Every class the codec names is the JDK's (java.*, which no other loader
+    // can define), the codec's own, or one its plan links: one that the
+    // identity check of the shipped path covers.
+    static void checkNamed(Plan plan, byte[] bytes) {
+        Set<String> covered = new HashSet<>(List.of(plan.className()));
+        plan.linked().forEach(c -> covered.add(c.getName()));
+        ClassModel model = ClassFile.of().parse(bytes);
+        List<String> descriptors = new ArrayList<>();
+        for (PoolEntry e : model.constantPool()) {
+            if (e instanceof ClassEntry c) {
+                String name = c.asInternalName();
+                descriptors.add(name.startsWith("[") ? name : "L" + name + ";");
+            } else if (e instanceof NameAndTypeEntry nt) {
+                descriptors.add(nt.type().stringValue());
+            } else if (e instanceof MethodTypeEntry mt) {
+                descriptors.add(mt.descriptor().stringValue());
+            }
+        }
+        model.fields().forEach(f -> descriptors.add(f.fieldType().stringValue()));
+        model.methods().forEach(m -> descriptors.add(m.methodType().stringValue()));
+        for (String descriptor : descriptors) {
+            Matcher m = CLASS_IN_DESCRIPTOR.matcher(descriptor);
+            while (m.find()) {
+                String name = m.group(1).replace('/', '.');
+                if (!name.startsWith("java.") && !covered.contains(name)) {
+                    throw new IllegalStateException(plan.className() + " names " + name
+                            + ", which its plan does not link");
+                }
+            }
+        }
     }
 
     // Sees the bean's classes first, then Blackbird's (and so Jackson's).
