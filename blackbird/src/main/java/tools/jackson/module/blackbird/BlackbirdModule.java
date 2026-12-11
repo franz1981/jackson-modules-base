@@ -9,9 +9,11 @@ import java.util.function.Supplier;
 import tools.jackson.core.Version;
 
 import tools.jackson.databind.JacksonModule;
+import tools.jackson.databind.cfg.MapperBuilder;
 import tools.jackson.databind.util.NativeImageUtil;
 
 import tools.jackson.module.blackbird.codegen.ClassFileEmitters;
+import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.deser.BBDeserializerModifier;
 import tools.jackson.module.blackbird.internal.DiscoveredBlackbirdModule;
 import tools.jackson.module.blackbird.ser.BBSerializerModifier;
@@ -34,6 +36,10 @@ import tools.jackson.module.blackbird.ser.BBSerializerModifier;
  * logged warning, so that discovery still registers every other module.
  * An explicit registration fails with an {@link IllegalStateException},
  * whether or not discovery runs too.
+ *<p>
+ * Prebaked codecs: {@link #withPrebakedCodecs()} defines no class; it uses the
+ * codec classes {@link StaticCodecGenerator} generated, or the stock
+ * (de)serializer. It needs Java 25, also in a native image.
  */
 public class BlackbirdModule extends JacksonModule
     implements java.io.Serializable // @since 3.1
@@ -49,9 +55,69 @@ public class BlackbirdModule extends JacksonModule
 
     private final Function<Class<?>, MethodHandles.Lookup> _lookupFunction;
 
+    // Null: codecs are generated at run time. Otherwise none is; such a module
+    // is serialized as a Prebaked marker.
+    private final transient PrebakedCodecs _prebaked;
+
+    private final transient StaticCodecs _codecs;
+
     public BlackbirdModule() {
         _lookupSupplier = null;
         _lookupFunction = null;
+        _prebaked = null;
+        _codecs = null;
+    }
+
+    BlackbirdModule(StaticCodecs codecs) {
+        _lookupSupplier = null;
+        _lookupFunction = null;
+        _prebaked = new PrebakedCodecs();
+        _codecs = _prebaked.recording(codecs);
+    }
+
+    /**
+     * A module that defines no class at run time: each bean uses the codec
+     * class that {@link StaticCodecGenerator} generated for its plan, loaded
+     * through the caller's thread context class loader (or else Blackbird's),
+     * and otherwise the stock (de)serializer. Module discovery, before or
+     * after it, adds a module that installs nothing next to it.
+     *<p>
+     * It needs a single Blackbird among the application's class loaders. With
+     * another copy, a run-time module of that copy (from module discovery, say)
+     * registered after this one gives beans that copy's run-time codecs, and a
+     * codec class whose loader resolves Blackbird's internal classes to that
+     * copy is not found.
+     *
+     * @since 3.4
+     */
+    public static BlackbirdModule withPrebakedCodecs() {
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        return new BlackbirdModule(PrebakedCodecs.shipped(
+                (tccl != null) ? tccl : BlackbirdModule.class.getClassLoader()));
+    }
+
+    // Read back as withPrebakedCodecs() of the reading thread, as a run-time
+    // module generates its codecs where it is read.
+    private Object writeReplace() {
+        return (_codecs != null) ? new Prebaked() : this;
+    }
+
+    private static final class Prebaked implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private Object readResolve() {
+            return withPrebakedCodecs();
+        }
+    }
+
+    /**
+     * The prebaked codecs of a module from {@link #withPrebakedCodecs()},
+     * with the record of their use; null for any other module.
+     *
+     * @since 3.4
+     */
+    public PrebakedCodecs prebakedCodecs() {
+        return _prebaked;
     }
 
     /**
@@ -62,6 +128,8 @@ public class BlackbirdModule extends JacksonModule
     public BlackbirdModule(Supplier<MethodHandles.Lookup> lookupS) {
         _lookupSupplier = lookupS;
         _lookupFunction = null;
+        _prebaked = null;
+        _codecs = null;
     }
 
     /**
@@ -72,6 +140,8 @@ public class BlackbirdModule extends JacksonModule
     public BlackbirdModule(Function<Class<?>, MethodHandles.Lookup> lookupF) {
         _lookupSupplier = null;
         _lookupFunction = lookupF;
+        _prebaked = null;
+        _codecs = null;
     }
 
     /**
@@ -127,6 +197,22 @@ public class BlackbirdModule extends JacksonModule
     @Override
     public void setupModule(SetupContext context)
     {
+        // Prebaked codecs (class files of Java 25) need no emitter, also in a
+        // native image: the emitters and java.lang.classfile are not loaded.
+        if (_codecs != null && Runtime.version().feature() >= 25) {
+            context.addDeserializerModifier(new BBDeserializerModifier(_codecs));
+            context.addSerializerModifier(new BBSerializerModifier(_codecs));
+            return;
+        }
+        // Next to a prebaked module (registered before or after), nothing.
+        if (_codecs == null && context.getOwner() instanceof MapperBuilder<?, ?> builder) {
+            boolean[] prebaked = { false };
+            builder.withModules(m -> prebaked[0] |= (m instanceof BlackbirdModule b)
+                    && b._codecs != null);
+            if (prebaked[0]) {
+                return;
+            }
+        }
         // [modules-base#191] Since 2.16, Native image detection 
         if (NativeImageUtil.isInNativeImage())
         {
@@ -167,6 +253,12 @@ public class BlackbirdModule extends JacksonModule
         }
         return "its Java 25 classes (META-INF/versions/25 of the jar) are not visible on Java "
                 + version + "; the jar was probably repackaged without multi-release support";
+    }
+
+    // Module discovery (with the id of new BlackbirdModule()) must not replace a prebaked one.
+    @Override
+    public Object getRegistrationId() {
+        return (_codecs != null) ? PrebakedCodecs.class.getName() : super.getRegistrationId();
     }
 
     @Override
