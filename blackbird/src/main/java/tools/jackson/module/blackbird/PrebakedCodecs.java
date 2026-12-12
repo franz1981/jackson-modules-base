@@ -1,7 +1,6 @@
 package tools.jackson.module.blackbird;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,9 +85,18 @@ public final class PrebakedCodecs
     /** The distinct lookups so far, sorted by bean class name, direction, then not found first. */
     public List<Lookup> lookups() {
         List<Lookup> list = new ArrayList<>(_lookups);
-        list.sort(Comparator.comparing(Lookup::beanClassName)
-                .thenComparing(Lookup::direction).thenComparing(Lookup::found));
+        list.sort(PrebakedCodecs::order);
         return list;
+    }
+
+    // Not Comparator.comparing: on the JVM, its serializable lambdas load
+    // ClassFile API classes that nothing else of a prebaked module loads.
+    private static int order(Lookup a, Lookup b) {
+        int c = a.beanClassName().compareTo(b.beanClassName());
+        if (c == 0) {
+            c = a.direction().compareTo(b.direction());
+        }
+        return (c != 0) ? c : Boolean.compare(a.found(), b.found());
     }
 
     /** One line for a log: how many of the distinct lookups found a prebaked codec. */
