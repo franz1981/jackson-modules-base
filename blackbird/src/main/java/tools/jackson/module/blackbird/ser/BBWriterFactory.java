@@ -21,7 +21,6 @@ import tools.jackson.databind.ser.impl.FilteredBeanPropertyWriter;
 import tools.jackson.databind.ser.jdk.BooleanSerializer;
 import tools.jackson.databind.ser.jdk.NumberSerializers;
 import tools.jackson.databind.ser.jdk.StringSerializer;
-import tools.jackson.databind.ser.std.NullSerializer;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
 import tools.jackson.module.blackbird.codegen.WriterCodegen;
@@ -218,9 +217,7 @@ final class BBWriterFactory
             return stock(writer);
         }
         BeanPropertyWriter bpw = (BeanPropertyWriter) writer;
-        WriterProbe.State state = WriterProbe.stateOf(bpw);
-        if (bpw.willSuppressNulls() || state.suppressableValue() != null
-                || bpw.getTypeSerializer() != null || state.applyView() != null) {
+        if (bpw.willSuppressNulls() || !bpw.hasSimpleValueHandling()) {
             return stock(writer);
         }
         Class<?> raw;
@@ -244,37 +241,15 @@ final class BBWriterFactory
         } catch (IllegalAccessException | RuntimeException e) {
             return stock(writer);
         }
-        if (!raw.isPrimitive() && (state.nullSerializer() == null
-                || state.nullSerializer().getClass() != NullSerializer.class)) {
-            return stock(writer);
-        }
         ValueSerializer<Object> valueSer = bpw.getSerializer();
         if (valueSer instanceof GeneratedWriterBase child && !raw.isPrimitive()) {
             return new GenWProp(WKind.CHILD, writer, bpw.getSerializedName(), child, handle);
         }
         WKind kind = scalarKind(raw);
-        if (kind == null || valueSer == null
-                || !STOCK_SCALAR_SERS.contains(valueSer.getClass())) {
+        if (kind == null || !STOCK_SCALAR_SERS.contains(valueSer.getClass())) {
             return stock(writer);
         }
         return new GenWProp(kind, writer, bpw.getSerializedName(), null, handle);
-    }
-
-    // BeanPropertyWriter keeps these in protected fields with no accessor;
-    // the copy constructor carries them into this probe, whose own inherited
-    // fields are readable.
-    private static final class WriterProbe extends BeanPropertyWriter {
-        record State(Object suppressableValue, ValueSerializer<Object> nullSerializer,
-                Class<?> applyView) {}
-
-        private WriterProbe(BeanPropertyWriter base) {
-            super(base);
-        }
-
-        static State stateOf(BeanPropertyWriter base) {
-            WriterProbe p = new WriterProbe(base);
-            return new State(p._suppressableValue, p._nullSerializer, p._applyView);
-        }
     }
 
     private static GenWProp stock(PropertyWriter writer) {

@@ -103,12 +103,6 @@ abstract class OptimizedBeanPropertyWriter<T extends OptimizedBeanPropertyWriter
 
     public abstract BeanPropertyWriter withSerializer(ValueSerializer<Object> ser);
 
-    @Override
-    public abstract void serializeAsProperty(Object bean, JsonGenerator g, SerializationContext ctxt) throws Exception;
-
-    @Override
-    public abstract void serializeAsElement(Object bean, JsonGenerator g, SerializationContext ctxt) throws Exception;
-
     // note: synchronized used to try to minimize race conditions; also, should NOT
     // be a performance problem
     protected synchronized void _handleProblem(Object bean, JsonGenerator g, SerializationContext ctxt,
