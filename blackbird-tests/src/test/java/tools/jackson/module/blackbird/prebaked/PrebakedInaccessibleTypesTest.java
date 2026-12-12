@@ -51,13 +51,14 @@ public class PrebakedInaccessibleTypesTest
     public void sameOutputAsPlain() throws Exception {
         List<Class<?>> types = List.of(BySetter.class, ByField.class, ByCtor.class);
         Prebake.write(dir, JsonMapper.builder().build(), types);
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(loader);
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper plain = JsonMapper.builder().build();
             ObjectMapper bb = JsonMapper.builder().addModule(module).build();
             String json = "{\"h\":{\"v\":3},\"n\":4}";
-            for (Class<?> type : types) {
-                String doc = (type == BySetter.class) ? "{\"h\":{\"v\":3}}" : json;
+            for (Class<?> bean : types) {
+                String doc = (bean == BySetter.class) ? "{\"h\":{\"v\":3}}" : json;
+                Class<?> type = Prebake.in(owner, bean);
                 assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(doc, type))),
                         attempt(() -> bb.writeValueAsString(bb.readValue(doc, type))),
                         type.getSimpleName());

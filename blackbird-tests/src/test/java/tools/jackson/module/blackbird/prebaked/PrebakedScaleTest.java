@@ -22,7 +22,6 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.module.blackbird.BlackbirdModule;
 import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
-import tools.jackson.module.blackbird.testutil.Prebake;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static tools.jackson.module.blackbird.testutil.Outcomes.attempt;
@@ -33,13 +32,13 @@ import static tools.jackson.module.blackbird.testutil.Outcomes.attempt;
  */
 public class PrebakedScaleTest
 {
-    // Defines classes from bytes by binary name (beans) or resource path (generated files).
-    static final class BytesLoader extends ClassLoader
+    // Defines classes from the bytes added by binary name, or else from its URLs.
+    static final class BytesLoader extends URLClassLoader
     {
         private final Map<String, byte[]> _classes = new HashMap<>();
 
-        BytesLoader(String name, ClassLoader parent) {
-            super(name, parent);
+        BytesLoader(String name, ClassLoader parent, URL... urls) {
+            super(name, urls, parent);
         }
 
         void add(String binaryName, byte[] bytes) {
@@ -50,7 +49,7 @@ public class PrebakedScaleTest
         protected Class<?> findClass(String name) throws ClassNotFoundException {
             byte[] b = _classes.get(name);
             if (b == null) {
-                throw new ClassNotFoundException(name);
+                return super.findClass(name);
             }
             return defineClass(name, b, 0, b.length);
         }
@@ -126,7 +125,9 @@ public class PrebakedScaleTest
         List<String> names = List.of("scale.gen." + "N".repeat(240),
                 "scale.gen." + "\u540d".repeat(80), "scale.gen.A" + "\uD835\uDD04".repeat(60),
                 "scale.gen." + "_".repeat(200) + "U");
-        BytesLoader beans = new BytesLoader("scale-long", PrebakedScaleTest.class.getClassLoader());
+        // The beans' loader defines the codecs too, from the files in dir.
+        BytesLoader beans = new BytesLoader("scale-long", PrebakedScaleTest.class.getClassLoader(),
+                dir.toUri().toURL());
         List<Type> types = new ArrayList<>();
         for (String name : names) {
             beans.add(name, bean(name, List.of("a"), "s"));
@@ -144,24 +145,20 @@ public class PrebakedScaleTest
             Files.createDirectories(file.getParent());
             Files.write(file, f.getValue());
         }
-        try (URLClassLoader codecs = new URLClassLoader(new URL[] { dir.toUri().toURL() }, beans)) {
-            assertRunWith(codecs, r, types, "{\"a\":7,\"s\":\"x\"}");
-        }
+        assertRunWith(r, types, "{\"a\":7,\"s\":\"x\"}");
     }
 
-    // The generated classes behind a loader of their own; each type read and
-    // written as plain Jackson does, with both codecs used.
+    // The generated classes defined by the beans' loader too; each type read
+    // and written as plain Jackson does, with both codecs used.
     private static void assertRun(BytesLoader beans, StaticCodecGenerator.Result r,
             List<Type> sample, String json) {
-        BytesLoader codecs = new BytesLoader("scale-codecs", beans);
-        r.files().forEach((path, bytes) -> codecs.add(
+        r.files().forEach((path, bytes) -> beans.add(
                 path.substring(0, path.length() - ".class".length()).replace('/', '.'), bytes));
-        assertRunWith(codecs, r, sample, json);
+        assertRunWith(r, sample, json);
     }
 
-    private static void assertRunWith(ClassLoader codecs, StaticCodecGenerator.Result r,
-            List<Type> sample, String json) {
-        BlackbirdModule module = Prebake.module(codecs);
+    private static void assertRunWith(StaticCodecGenerator.Result r, List<Type> sample, String json) {
+        BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
         ObjectMapper plain = JsonMapper.builder().build();
         ObjectMapper bb = JsonMapper.builder().addModule(module).build();
         for (Type t : sample) {

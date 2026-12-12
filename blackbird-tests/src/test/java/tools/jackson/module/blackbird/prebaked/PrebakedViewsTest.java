@@ -67,7 +67,7 @@ public class PrebakedViewsTest
             @Override
             public List<BeanPropertyWriter> changeProperties(SerializationConfig config,
                     BeanDescription.Supplier beanDesc, List<BeanPropertyWriter> props) {
-                if (beanDesc.getBeanClass() == Viewed.class) {
+                if (beanDesc.getBeanClass().getName().equals(Viewed.class.getName())) {
                     props.replaceAll(p -> p.getName().equals("secret") ? new Writer(p, unstable) : p);
                 }
                 return props;
@@ -80,8 +80,10 @@ public class PrebakedViewsTest
         return b.build();
     }
 
-    // A generator that cannot omit properties, so an omitted one shows.
-    static String writeAsPublic(ObjectMapper m, Object value) {
+    // A generator that cannot omit properties, so an omitted one shows; the
+    // view is the Public of the value's class loader.
+    static String writeAsPublic(ObjectMapper m, Object value) throws Exception {
+        Class<?> view = Prebake.in(value.getClass().getClassLoader(), Viewed.Public.class);
         StringWriter sw = new StringWriter();
         try (JsonGenerator g = m.createGenerator(sw)) {
             JsonGenerator d = new JsonGeneratorDelegate(g, true) {
@@ -97,7 +99,7 @@ public class PrebakedViewsTest
                     return this;
                 }
             };
-            m.writerWithView(Viewed.Public.class).writeValue(d, value);
+            m.writerWithView(view).writeValue(d, value);
         }
         return sw.toString();
     }
@@ -125,12 +127,13 @@ public class PrebakedViewsTest
     @Test
     public void viewsReadOncePerPlan() throws Exception {
         Prebake.write(dir, mapper(true, null), List.of(Viewed.class));
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(loader);
-            String prebaked = writeAsPublic(mapper(false, module), new Viewed());
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Object viewed = Prebake.in(owner, Viewed.class).getConstructor().newInstance();
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
+            String prebaked = writeAsPublic(mapper(false, module), viewed);
             assertTrue(module.prebakedCodecs().lookups().stream().anyMatch(l -> l.found()
                     && l.direction() == Direction.SERIALIZER), module.prebakedCodecs().lookups().toString());
-            assertEquals(writeAsPublic(mapper(false, null), new Viewed()), prebaked);
+            assertEquals(writeAsPublic(mapper(false, null), viewed), prebaked);
         }
     }
 
@@ -140,10 +143,12 @@ public class PrebakedViewsTest
     public void viewedPropertiesAreInTheKey() throws Exception {
         Prebake.write(dir, JsonMapper.builder().addMixIn(TwoInts.class, InternalA.class).build(),
                 List.of(TwoInts.class));
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            JsonMapper.Builder b = JsonMapper.builder().addMixIn(TwoInts.class, InternalB.class);
-            assertEquals(writeAsPublic(b.build(), new TwoInts()),
-                    writeAsPublic(b.addModule(Prebake.module(loader)).build(), new TwoInts()));
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Class<?> twoInts = Prebake.in(owner, TwoInts.class);
+            Object value = twoInts.getConstructor().newInstance();
+            JsonMapper.Builder b = JsonMapper.builder().addMixIn(twoInts, InternalB.class);
+            assertEquals(writeAsPublic(b.build(), value),
+                    writeAsPublic(b.addModule(BlackbirdModule.withPrebakedCodecs()).build(), value));
         }
     }
 }

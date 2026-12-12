@@ -11,8 +11,8 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
 /**
  * The codecs of a module from {@link BlackbirdModule#withPrebakedCodecs()},
  * and the record of their use. A bean's codec is the class its plan names,
- * from the bean's class loader or the one the module was given; one that is
- * missing, fails to load or initialize, has another base class or links other
+ * loaded through the bean's class loader (Blackbird's for a class of the
+ * JDK); one that is missing, fails to load or initialize, has another base class or links other
  * classes than the bean's is not found (the bean stays stock). A
  * {@link VirtualMachineError} is rethrown.
  *
@@ -35,7 +35,7 @@ public final class PrebakedCodecs
 
     PrebakedCodecs() { }
 
-    // Records every lookup here; only the module keeps the source's loader.
+    // Records every lookup here, by name: the report keeps no class or loader.
     StaticCodecs recording(StaticCodecs source) {
         return plan -> {
             Object codec = source.codec(plan);
@@ -44,13 +44,12 @@ public final class PrebakedCodecs
         };
     }
 
-    // The shipped codecs, through codecLoader or else the loader of the
-    // bean's lookupClass. Any failure but the JVM's own is a miss.
-    static StaticCodecs shipped(ClassLoader codecLoader) {
+    // The shipped codecs, through the loader of the bean's lookupClass. Any
+    // failure but the JVM's own is a miss.
+    static StaticCodecs shipped() {
         return plan -> {
             try {
-                ClassLoader loader = (codecLoader != null) ? codecLoader
-                        : lookupClass(plan.beanClass()).getClassLoader();
+                ClassLoader loader = lookupClass(plan.beanClass()).getClassLoader();
                 exportInternal(loader);
                 return plan.instantiate(Class.forName(plan.className(), false, loader));
             } catch (VirtualMachineError e) {

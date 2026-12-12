@@ -1,15 +1,12 @@
 package tools.jackson.module.blackbird.prebaked;
 
 import java.io.InputStream;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +21,7 @@ import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
 import tools.jackson.module.blackbird.internal.WriteHelpers;
 import tools.jackson.module.blackbird.testutil.Prebake;
+import tools.jackson.module.blackbird.testutil.Prebake.ChildFirstLoader;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static tools.jackson.module.blackbird.testutil.Outcomes.attempt;
@@ -108,33 +106,24 @@ public class PrebakedLoaderTest
     @TempDir
     Path dir;
 
-    // The baked files plus a copy of one class, which it defines itself;
-    // everything else from the parent.
-    static final class OwnCopyLoader extends URLClassLoader
-    {
-        private final List<String> own;
-
-        OwnCopyLoader(Path dir, Class<?>... own) throws Exception {
-            super("own-copy", new URL[] { dir.toUri().toURL() },
-                    PrebakedLoaderTest.class.getClassLoader());
-            this.own = Arrays.stream(own).map(Class::getName).toList();
-        }
-
-        @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!own.contains(name)) {
-                return super.loadClass(name, resolve);
-            }
-            synchronized (getClassLoadingLock(name)) {
-                Class<?> c = findLoadedClass(name);
-                return (c != null) ? c : findClass(name);
-            }
-        }
+    // beans defines the test classes (so the beans) itself, and takes a class
+    // that neither it nor its parent has (a codec) from codecs; codecs defines
+    // what dir has (the codecs, and the copies written there) itself and asks
+    // beans for the rest. A bean of beans gets its codec from codecs, whose
+    // loader resolves the bean to the same class and a copy to its own.
+    private static ChildFirstLoader beans() {
+        return new ChildFirstLoader("beans", PrebakedLoaderTest.class.getClassLoader(),
+                Prebake.testClasses());
     }
 
-    private void bakeWithCopy(Class<?> bake, Class<?> copy) throws Exception {
+    private ChildFirstLoader codecs(ChildFirstLoader beans) throws Exception {
+        ChildFirstLoader codecs = new ChildFirstLoader("codecs", beans, dir.toUri().toURL());
+        beans.next(codecs);
+        return codecs;
+    }
+
+    private void bake(Class<?> bake) throws Exception {
         Prebake.write(dir, JsonMapper.builder().build(), List.of(bake));
-        copy(copy);
     }
 
     private void copy(Class<?> copy) throws Exception {
@@ -146,22 +135,23 @@ public class PrebakedLoaderTest
         }
     }
 
-    // Control: the same files behind a parent-first loader are used.
+    // Control: the same loaders with no copy in dir use the codecs.
     @Test
     public void sameClassesUsed() throws Exception {
-        bakeWithCopy(Bean.class, Base.class);
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            assertTrue(run(loader).stream().allMatch(Lookup::found));
+        bake(Bean.class);
+        try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
+            assertTrue(run(beans).stream().allMatch(Lookup::found));
         }
     }
 
     @Test
     public void supertypeDefinedAgainNotUsed() throws Exception {
-        bakeWithCopy(Bean.class, Base.class);
-        try (OwnCopyLoader loader = new OwnCopyLoader(dir, Base.class)) {
-            assertNotSame(Base.class, loader.loadClass(Base.class.getName()));
-            assertSame(Bean.class, loader.loadClass(Bean.class.getName()));
-            assertTrue(run(loader).stream().noneMatch(Lookup::found));
+        bake(Bean.class);
+        copy(Base.class);
+        try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
+            assertNotSame(beans.loadClass(Base.class.getName()), codecs.loadClass(Base.class.getName()));
+            assertSame(beans.loadClass(Bean.class.getName()), codecs.loadClass(Bean.class.getName()));
+            assertTrue(run(beans).stream().noneMatch(Lookup::found));
         }
     }
 
@@ -171,20 +161,20 @@ public class PrebakedLoaderTest
     @Test
     public void getterReturnTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(GetterBean.class, Kid.class, GetterBean.class,
-                m -> () -> m.writeValueAsString(new GetterBean()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
     }
 
     @Test
     public void fieldTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(FieldBean.class, Kid.class, FieldBean.class,
-                m -> () -> m.writeValueAsString(new FieldBean()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
     }
 
     // A writer's loader with another copy of the helpers it calls.
     @Test
     public void writeHelpersDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Bean.class, WriteHelpers.class, Bean.class,
-                m -> () -> m.writeValueAsString(new Bean()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
     }
 
     // A reader's loader with another copy of a Jackson class that only the
@@ -193,13 +183,13 @@ public class PrebakedLoaderTest
     @Test
     public void jacksonClassDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Bean.class, JsonToken.class, Bean.class,
-                m -> () -> m.writeValueAsString(m.readValue("{\"y\":5,\"x\":7}", Bean.class)));
+                (m, bean) -> () -> m.writeValueAsString(m.readValue("{\"y\":5,\"x\":7}", bean)));
     }
 
     @Test
     public void buildResultTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Built.class, Built.class, BuiltBuilder.class,
-                m -> () -> String.valueOf(m.readValue("{\"a\":3}", Built.class)));
+                (m, bean) -> () -> String.valueOf(m.readValue("{\"a\":3}", bean)));
     }
 
     // At build time: a bean whose own loader has another copy of the type its
@@ -209,7 +199,8 @@ public class PrebakedLoaderTest
     public void codecNotUsedAtBuildTimeIsNotShipped() throws Exception {
         copy(KidGetterBean.class);
         copy(Kid.class);
-        try (OwnCopyLoader loader = new OwnCopyLoader(dir, KidGetterBean.class, Kid.class)) {
+        try (ChildFirstLoader loader = new ChildFirstLoader("own-copy",
+                PrebakedLoaderTest.class.getClassLoader(), dir.toUri().toURL())) {
             Class<?> bean = loader.loadClass(KidGetterBean.class.getName());
             assertNotSame(KidGetterBean.class, bean);
             StaticCodecGenerator.Result r = StaticCodecGenerator.generate(
@@ -222,22 +213,27 @@ public class PrebakedLoaderTest
         }
     }
 
+    // use: with a mapper, on the class of bake's name in beans. The codecs
+    // are used with no copy in dir (control), and not with the copy.
     private void assertDescriptorTypeCopyNotUsed(Class<?> bake, Class<?> copy, Class<?> codecBean,
-            Function<ObjectMapper, Callable<String>> use) throws Exception {
-        bakeWithCopy(bake, copy);
-        try (URLClassLoader control = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(control);
-            assertEquals(attempt(use.apply(JsonMapper.builder().build())),
-                    attempt(use.apply(JsonMapper.builder().addModule(module).build())));
+            BiFunction<ObjectMapper, Class<?>, Callable<String>> use) throws Exception {
+        bake(bake);
+        try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
+            Class<?> bean = Prebake.in(beans, bake);
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
+            assertEquals(attempt(use.apply(JsonMapper.builder().build(), bean)),
+                    attempt(use.apply(JsonMapper.builder().addModule(module).build(), bean)));
             assertTrue(found(module, codecBean), module.prebakedCodecs().lookups().toString());
         }
-        try (OwnCopyLoader loader = new OwnCopyLoader(dir, copy)) {
-            assertNotSame(copy, loader.loadClass(copy.getName()));
-            BlackbirdModule module = Prebake.module(loader);
+        copy(copy);
+        try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
+            Class<?> bean = Prebake.in(beans, bake);
+            assertNotSame(beans.loadClass(copy.getName()), codecs.loadClass(copy.getName()));
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper bb = JsonMapper.builder().addModule(module).build();
-            String expected = attempt(use.apply(JsonMapper.builder().build()));
-            assertEquals(expected, attempt(use.apply(bb)));
-            assertEquals(expected, attempt(use.apply(bb)));
+            String expected = attempt(use.apply(JsonMapper.builder().build(), bean));
+            assertEquals(expected, attempt(use.apply(bb, bean)));
+            assertEquals(expected, attempt(use.apply(bb, bean)));
             assertFalse(found(module, codecBean), module.prebakedCodecs().lookups().toString());
         }
     }
@@ -248,18 +244,18 @@ public class PrebakedLoaderTest
                 .map(Lookup::found).reduce((a, b) -> a && b).orElseThrow();
     }
 
-    private static List<Lookup> run(ClassLoader loader) {
-        BlackbirdModule module = Prebake.module(loader);
+    // Writes and reads a Bean of beans; as plain Jackson does, and the lookups.
+    private static List<Lookup> run(ClassLoader beans) throws Exception {
+        Class<?> bean = Prebake.in(beans, Bean.class);
+        BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
         ObjectMapper plain = JsonMapper.builder().build();
         ObjectMapper bb = JsonMapper.builder().addModule(module).build();
-        Bean b = new Bean();
-        b.x = 1;
-        b.setY(2);
+        Object b = plain.readValue("{\"x\":1,\"y\":2}", bean);
         assertEquals(attempt(() -> plain.writeValueAsString(b)),
                 attempt(() -> bb.writeValueAsString(b)));
         String json = "{\"y\":5,\"x\":7}";
-        assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(json, Bean.class))),
-                attempt(() -> bb.writeValueAsString(bb.readValue(json, Bean.class))));
+        assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(json, bean))),
+                attempt(() -> bb.writeValueAsString(bb.readValue(json, bean))));
         List<Lookup> lookups = module.prebakedCodecs().lookups();
         assertEquals(2, lookups.size(), lookups.toString());
         return lookups;

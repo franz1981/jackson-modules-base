@@ -63,23 +63,32 @@ public class PrebakedEligibilityTest
     @TempDir
     Path dir;
 
+    // The codecs of the JDK classes are looked up through Blackbird's loader,
+    // which does not see dir here: PrebakedLookupLoaderTest finds them next to
+    // Blackbird (codecsNextToTheirClassNamesFound).
     @Test
     public void everyKindGivesPlainOutput() throws Exception {
         Prebake.write(dir, JsonMapper.builder().build(), List.of(Shape.class, Square.class,
                 Named.class, Person.class, GenerateModels.KotlinLike.class, IntStringDeser.class,
                 StackTraceElement.class, Thread.class, java.awt.Point.class));
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(loader);
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Class<?> shape = Prebake.in(owner, Shape.class), square = Prebake.in(owner, Square.class);
+            Class<?> named = Prebake.in(owner, Named.class), person = Prebake.in(owner, Person.class);
+            Class<?> kotlinLike = Prebake.in(owner, GenerateModels.KotlinLike.class);
+            Class<?> intStringDeser = Prebake.in(owner, IntStringDeser.class);
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper plain = JsonMapper.builder().build();
             ObjectMapper bb = JsonMapper.builder().addModule(module).build();
             Thread thread = new Thread("t");
             List<Function<ObjectMapper, Callable<?>>> cases = List.of(
-                    m -> () -> m.writerFor(Shape.class).writeValueAsString(new Square()),
-                    m -> () -> m.writeValueAsString(new Square()),
-                    m -> () -> m.writerFor(Named.class).writeValueAsString(new Person()),
-                    m -> () -> m.writeValueAsString(m.readValue("{\"k\":3}", GenerateModels.KotlinLike.class)),
-                    m -> () -> m.readValue("{\"n\":5,\"m\":1}", IntStringDeser.class).n,
-                    m -> () -> m.readValue("{\"n\":\"5\",\"m\":1}", IntStringDeser.class).n,
+                    m -> () -> m.writerFor(shape).writeValueAsString(square.getConstructor().newInstance()),
+                    m -> () -> m.writeValueAsString(square.getConstructor().newInstance()),
+                    m -> () -> m.writerFor(named).writeValueAsString(person.getConstructor().newInstance()),
+                    m -> () -> m.writeValueAsString(m.readValue("{\"k\":3}", kotlinLike)),
+                    m -> () -> intStringDeser.getField("n")
+                            .get(m.readValue("{\"n\":5,\"m\":1}", intStringDeser)),
+                    m -> () -> intStringDeser.getField("n")
+                            .get(m.readValue("{\"n\":\"5\",\"m\":1}", intStringDeser)),
                     m -> () -> m.writeValueAsString(new StackTraceElement("C", "m", "F", 1)),
                     m -> () -> m.writeValueAsString(thread),
                     m -> () -> m.writeValueAsString(new java.awt.Point(1, 2)),
@@ -91,9 +100,7 @@ public class PrebakedEligibilityTest
             }
             List<Lookup> lookups = module.prebakedCodecs().lookups();
             for (String found : List.of("Shape SERIALIZER", "Square SERIALIZER", "Named SERIALIZER",
-                    "KotlinLike SERIALIZER", "KotlinLike DESERIALIZER", "IntStringDeser DESERIALIZER",
-                    "StackTraceElement SERIALIZER", "Thread SERIALIZER", "Point SERIALIZER",
-                    "Point DESERIALIZER")) {
+                    "KotlinLike SERIALIZER", "KotlinLike DESERIALIZER", "IntStringDeser DESERIALIZER")) {
                 assertTrue(lookups.stream().anyMatch(l -> l.found()
                         && (l.beanClassName().replaceAll(".*[.$]", "") + " " + l.direction()).equals(found)),
                         found + ": " + lookups);

@@ -57,13 +57,14 @@ public class PrebakedExceptionsTest
 
     private void assertSameOutcome(Class<?> type, String json) throws Exception {
         Prebake.write(dir, JsonMapper.builder().build(), List.of(type));
-        try (URLClassLoader loader = Prebake.loader(dir)) {
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Class<?> bean = Prebake.in(owner, type);
             for (boolean wrap : new boolean[] { true, false }) {
-                BlackbirdModule module = Prebake.module(loader);
+                BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
                 ObjectMapper plain = base(wrap).build();
                 ObjectMapper prebaked = base(wrap).addModule(module).build();
-                String expected = attempt(() -> plain.readValue(json, type));
-                String actual = attempt(() -> prebaked.readValue(json, type));
+                String expected = attempt(() -> plain.readValue(json, bean));
+                String actual = attempt(() -> prebaked.readValue(json, bean));
                 assertTrue(expected.startsWith("THROWS"), expected);
                 assertEquals(expected, actual, type.getSimpleName() + " WRAP_EXCEPTIONS=" + wrap);
                 PrebakedCodecs codecs = module.prebakedCodecs();

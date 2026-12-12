@@ -26,6 +26,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.deser.jdk.StackTraceElementDeserializer;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.module.blackbird.BlackbirdModule;
 import tools.jackson.module.blackbird.PrebakedCodecs;
@@ -39,8 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * The class loader a lookup goes through: withPrebakedCodecs() uses the bean
  * class's own loader (Blackbird's for a class of the JDK) and nothing of the
  * calling thread, so a class that the context loader sees under a codec's name
- * is not used, and that loader is not kept; withPrebakedCodecs(loader) uses the
- * loader given, and keeps it.
+ * is not used, and that loader is not kept.
  */
 public class PrebakedLookupLoaderTest
 {
@@ -53,10 +53,10 @@ public class PrebakedLookupLoaderTest
 
     private Set<String> codecNames;
 
-    // dir: the codecs of Bean and a copy of Bean's class file. A loader over
-    // dir that defines its own Bean has that Bean's codecs in its own loader;
-    // Bean of the test loader has none in its loader, but every loader over
-    // dir sees classes of its codecs' names.
+    // dir: the codecs of Bean and a copy of Bean's class file. The loader
+    // returned defines what dir has itself: its own Bean has its codecs in its
+    // own loader; Bean of the test loader has none in its loader, but every
+    // loader over dir sees classes of its codecs' names.
     private URLClassLoader bake() throws Exception {
         codecNames = Prebake.write(dir, JsonMapper.builder().build(), List.of(Bean.class))
                 .classNames().keySet();
@@ -65,7 +65,8 @@ public class PrebakedLookupLoaderTest
         try (InputStream in = Bean.class.getResourceAsStream("PrebakedLookupLoaderTest$Bean.class")) {
             Files.write(file, in.readAllBytes());
         }
-        return new PrebakedLoaderTest.OwnCopyLoader(dir, Bean.class);
+        return new Prebake.ChildFirstLoader("own-copy", PrebakedLookupLoaderTest.class.getClassLoader(),
+                dir.toUri().toURL());
     }
 
     @Test
@@ -142,41 +143,20 @@ public class PrebakedLookupLoaderTest
         });
     }
 
-    // The loader given is kept: its codecs are found when nothing else
-    // refers to it, also after a collection.
-    @Test
-    public void givenLoaderKept() throws Exception {
-        bake().close();
-        List<WeakReference<ClassLoader>> given = new ArrayList<>();
-        BlackbirdModule module = givenAFreshLoader(given);
-        for (int i = 0; i < 20 && given.get(0).get() != null; i++) {
-            System.gc();
-            Thread.sleep(20);
-        }
-        assertNotNull(given.get(0).get());
-        assertEquals(List.of(true, true), use(module, Bean.class));
-    }
-
-    private BlackbirdModule givenAFreshLoader(List<WeakReference<ClassLoader>> ref) throws Exception {
-        URLClassLoader l = Prebake.loader(dir);
-        ref.add(new WeakReference<>(l));
-        return BlackbirdModule.withPrebakedCodecs(l);
-    }
-
-    // Read back from a JDK stream, a mapper whose module was made with a
-    // given loader has withPrebakedCodecs(): the beans' loaders, not the given
-    // one nor the reading thread's.
+    // Read back from a JDK stream (on a thread whose context loader sees the
+    // codecs), a mapper with prebaked codecs looks in the beans' loaders, not
+    // in the reading thread's.
     @Test
     public void readBackLooksInTheBeansLoader() throws Exception {
-        try (URLClassLoader own = bake(); URLClassLoader given = Prebake.loader(dir)) {
+        try (URLClassLoader own = bake(); URLClassLoader context = Prebake.loader(dir)) {
             Class<?> copy = own.loadClass(Bean.class.getName());
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
                 out.writeObject(JsonMapper.builder()
-                        .addModule(BlackbirdModule.withPrebakedCodecs(given)).build());
+                        .addModule(BlackbirdModule.withPrebakedCodecs()).build());
             }
             for (Class<?> bean : List.of(copy, Bean.class)) {
-                ObjectMapper mapper = inContext(given, () -> {
+                ObjectMapper mapper = inContext(context, () -> {
                     try (ObjectInputStream in = new ObjectInputStream(
                             new ByteArrayInputStream(bytes.toByteArray()))) {
                         return (ObjectMapper) in.readObject();
@@ -184,7 +164,7 @@ public class PrebakedLookupLoaderTest
                 });
                 boolean expected = (bean == copy);
                 assertEquals(List.of(expected, expected),
-                        inContext(given, () -> use(mapper, bean, "{\"n\":3}")));
+                        inContext(context, () -> use(mapper, bean, "{\"n\":3}")));
             }
         }
     }
@@ -200,7 +180,6 @@ public class PrebakedLookupLoaderTest
         try (URLClassLoader context = Prebake.loader(dir)) {
             assertEquals(List.of(false, false),
                     inContext(context, () -> use(BlackbirdModule.withPrebakedCodecs(), point, json)));
-            assertEquals(List.of(true, true), use(BlackbirdModule.withPrebakedCodecs(context), point, json));
         }
     }
 
@@ -218,37 +197,44 @@ public class PrebakedLookupLoaderTest
 
     // Result.classNames: each codec class once (Money's, reached from two
     // roots, too), with the class whose loader withPrebakedCodecs() looks it
-    // up through: the bean, a builder-based reader's builder, or Blackbird for
-    // a class of the bootstrap (Point) or platform (DriverPropertyInfo) loader.
-    // Each codec placed next to that class is found (Jackson and Blackbird in
-    // a loader whose child has the application's classes).
+    // up through: the bean (also databind's reader of StackTraceElement), a
+    // builder-based reader's builder, or Blackbird for a class of the
+    // bootstrap (Point, StackTraceElement, Thread, ThreadGroup) or platform
+    // (DriverPropertyInfo) loader. Each codec placed next to that class is
+    // found (Jackson and Blackbird in a loader whose child has the
+    // application's classes).
     @Test
     public void codecsNextToTheirClassNamesFound() throws Exception {
         StaticCodecGenerator.Result r = StaticCodecGenerator.generate(JsonMapper.builder().build(),
                 List.of(Order.class, Invoice.class, PrebakedLoaderTest.Built.class,
-                        Point.class, DriverPropertyInfo.class), (t, why) -> fail(t + ": " + why));
-        // Readers, then writers, by bean name.
+                        Point.class, DriverPropertyInfo.class, StackTraceElement.class, Thread.class),
+                (t, why) -> fail(t + ": " + why));
+        // Readers, then writers, by codec class name.
         String bb = PrebakedCodecs.class.getName(), test = getClass().getName() + "$";
         String built = PrebakedLoaderTest.class.getName() + "$Built";
-        assertEquals(List.of(bb, built + "Builder", test + "Invoice", test + "Money",
-                test + "Order", bb, bb, built, test + "Invoice", test + "Money", test + "Order"),
-                List.copyOf(r.classNames().values()), r.classNames().toString());
-        URL blackbird = location(BlackbirdModule.class);
+        String adapter = StackTraceElementDeserializer.class.getName() + "$Adapter";
+        assertEquals(List.of(bb, bb, adapter, built + "Builder", test + "Invoice", test + "Money",
+                test + "Order", bb, bb, bb, bb, bb, built, test + "Invoice", test + "Money",
+                test + "Order"), List.copyOf(r.classNames().values()), r.classNames().toString());
+        List<URL> jars = List.of(location(BlackbirdModule.class), location(ObjectMapper.class),
+                location(JsonParser.class), location(JsonProperty.class));
         for (Map.Entry<String, String> codec : r.classNames().entrySet()) {
             String file = codec.getKey().replace('.', '/') + ".class";
-            Path to = dir.resolve(blackbird.equals(location(Class.forName(codec.getValue())))
-                    ? "blackbird" : "app").resolve(file);
+            Path to = dir.resolve(jars.contains(location(Class.forName(codec.getValue())))
+                    ? "jackson" : "app").resolve(file);
             Files.createDirectories(to.getParent());
             Files.write(to, r.files().get(file));
         }
-        URL[] jackson = { blackbird, location(ObjectMapper.class), location(JsonParser.class),
-                location(JsonProperty.class), dir.resolve("blackbird").toUri().toURL() };
+        List<URL> jackson = new ArrayList<>(jars);
+        jackson.add(dir.resolve("jackson").toUri().toURL());
         URL[] app = { location(getClass()), dir.resolve("app").toUri().toURL() };
-        try (URLClassLoader j = new URLClassLoader("jackson", jackson,
+        try (URLClassLoader j = new URLClassLoader("jackson", jackson.toArray(new URL[0]),
                 ClassLoader.getPlatformClassLoader());
                 URLClassLoader a = new URLClassLoader("app", app, j)) {
             assertEquals(List.of("Point SERIALIZER true", "Point DESERIALIZER true",
-                    "DriverPropertyInfo SERIALIZER true",
+                    "StackTraceElement SERIALIZER true", "Thread SERIALIZER true",
+                    "ThreadGroup SERIALIZER true", "DriverPropertyInfo SERIALIZER true",
+                    "StackTraceElementDeserializer$Adapter DESERIALIZER true",
                     "PrebakedLoaderTest$Built SERIALIZER true",
                     "PrebakedLoaderTest$BuiltBuilder DESERIALIZER true",
                     "PrebakedLookupLoaderTest$Invoice SERIALIZER true",
@@ -261,18 +247,24 @@ public class PrebakedLookupLoaderTest
         }
     }
 
-    /** Runs in the loader of the application's classes; uses every bean. */
+    /**
+     * Runs in the loader of the application's classes; writes every value, and
+     * reads back each but a DriverPropertyInfo (no reader) and a Thread (a new
+     * one has another id).
+     */
     public static class UseAll {
         public static List<String> run() {
             BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper mapper = JsonMapper.builder().addModule(module).build();
             ObjectMapper plain = JsonMapper.builder().build();
             for (Object value : List.of(new Order(), new Invoice(), new Point(1, 2),
-                    new DriverPropertyInfo("k", "v"), new PrebakedLoaderTest.Built())) {
+                    new DriverPropertyInfo("k", "v"), new PrebakedLoaderTest.Built(),
+                    new StackTraceElement("C", "m", "F", 1), new Thread("t"))) {
                 String json = plain.writeValueAsString(value);
                 if (!json.equals(mapper.writeValueAsString(value))
-                        || (!(value instanceof DriverPropertyInfo) && !json.equals(mapper
-                                .writeValueAsString(mapper.readValue(json, value.getClass()))))) {
+                        || (!(value instanceof DriverPropertyInfo) && !(value instanceof Thread)
+                                && !json.equals(mapper.writeValueAsString(
+                                        mapper.readValue(json, value.getClass()))))) {
                     throw new IllegalStateException("not as plain: " + json);
                 }
             }

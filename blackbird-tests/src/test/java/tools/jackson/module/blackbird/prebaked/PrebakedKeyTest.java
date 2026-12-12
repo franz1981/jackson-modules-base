@@ -12,9 +12,9 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -125,14 +125,15 @@ public class PrebakedKeyTest
         assertEquals("OK x=5 y=0", read(first, owner));
         assertEquals("OK x=0 y=5", read(second, owner));
 
-        Prebake.write(dir, first, List.of(owner));
-        try (URLClassLoader codecs = new URLClassLoader(new URL[] { dir.toUri().toURL() }, loader)) {
-            BlackbirdModule module = Prebake.module(codecs);
-            ObjectMapper prebaked = second.rebuild().addModule(module).build();
-            assertEquals("OK x=0 y=5", read(prebaked, owner));
-            assertEquals("[Lookup[beanClassName=keytest.Owner, direction=DESERIALIZER, found=false]]",
-                    module.prebakedCodecs().lookups().toString());
+        // Owner's loader defines Owner's codecs (generated with first) too.
+        for (String codec : Prebake.write(dir, first, List.of(owner)).classNames().keySet()) {
+            loader.classes.put(codec, Files.readAllBytes(dir.resolve(codec.replace('.', '/') + ".class")));
         }
+        BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
+        ObjectMapper prebaked = second.rebuild().addModule(module).build();
+        assertEquals("OK x=0 y=5", read(prebaked, owner));
+        assertEquals("[Lookup[beanClassName=keytest.Owner, direction=DESERIALIZER, found=false]]",
+                module.prebakedCodecs().lookups().toString());
     }
 
     // Records of one name, in two loaders, whose component names join to
@@ -160,17 +161,18 @@ public class PrebakedKeyTest
     // a codec baked where b is optional is not used where b is required.
     @Test
     public void recordComponentRequiredOnlyAtRunTime() throws Exception {
-        ObjectMapper requiresB = JsonMapper.builder().addMixIn(Pair.class, PairRequiresB.class)
-                .build();
-        String stock = attempt(() -> requiresB.readValue("{\"a\":\"x\"}", Pair.class));
-        assertTrue(stock.startsWith("THROWS tools.jackson.databind.exc.MismatchedInputException"),
-                stock);
-
         Prebake.write(dir, JsonMapper.builder().build(), List.of(Pair.class));
-        try (URLClassLoader codecs = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(codecs);
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Class<?> pair = Prebake.in(owner, Pair.class);
+            ObjectMapper requiresB = JsonMapper.builder().addMixIn(pair, PairRequiresB.class)
+                    .build();
+            String stock = attempt(() -> requiresB.readValue("{\"a\":\"x\"}", pair));
+            assertTrue(stock.startsWith("THROWS tools.jackson.databind.exc.MismatchedInputException"),
+                    stock);
+
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper prebaked = requiresB.rebuild().addModule(module).build();
-            assertEquals(stock, attempt(() -> prebaked.readValue("{\"a\":\"x\"}", Pair.class)));
+            assertEquals(stock, attempt(() -> prebaked.readValue("{\"a\":\"x\"}", pair)));
             assertEquals("[Lookup[beanClassName=" + Pair.class.getName()
                     + ", direction=DESERIALIZER, found=false]]",
                     module.prebakedCodecs().lookups().toString());

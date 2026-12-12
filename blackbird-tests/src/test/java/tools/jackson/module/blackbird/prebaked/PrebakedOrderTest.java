@@ -40,12 +40,13 @@ public class PrebakedOrderTest
     private void assertEveryOrderUses(List<Class<?>> beans) throws Exception {
         Prebake.write(dir, JsonMapper.builder().build(), beans);
         ObjectMapper plain = JsonMapper.builder().build();
-        try (URLClassLoader loader = Prebake.loader(dir)) {
+        try (URLClassLoader owner = Prebake.owner(dir)) {
             for (List<Class<?>> order : CycleModels.permutations(beans)) {
-                BlackbirdModule module = Prebake.module(loader);
+                BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
                 ObjectMapper mapper = JsonMapper.builder().addModule(module).build();
-                for (Class<?> type : order) {
-                    String json = CycleModels.json(type);
+                for (Class<?> bean : order) {
+                    String json = CycleModels.json(bean);
+                    Class<?> type = Prebake.in(owner, bean);
                     assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(json, type))),
                             attempt(() -> mapper.writeValueAsString(mapper.readValue(json, type))),
                             type.getSimpleName());

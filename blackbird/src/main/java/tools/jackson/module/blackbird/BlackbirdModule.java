@@ -2,7 +2,6 @@ package tools.jackson.module.blackbird;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -56,24 +55,9 @@ public class BlackbirdModule extends JacksonModule
 
     private final Function<Class<?>, MethodHandles.Lookup> _lookupFunction;
 
-    // Null: codecs are generated at run time. Otherwise none is; such a module
-    // is serialized as a Prebaked marker.
-    private final transient PrebakedCodecs _prebaked;
-
-    private final transient StaticCodecs _codecs;
-
     public BlackbirdModule() {
         _lookupSupplier = null;
         _lookupFunction = null;
-        _prebaked = null;
-        _codecs = null;
-    }
-
-    BlackbirdModule(StaticCodecs codecs) {
-        _lookupSupplier = null;
-        _lookupFunction = null;
-        _prebaked = new PrebakedCodecs();
-        _codecs = _prebaked.recording(codecs);
     }
 
     /**
@@ -94,34 +78,23 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs() {
-        return new PrebakedModule(PrebakedCodecs.shipped(null));
-    }
-
-    /**
-     * As {@link #withPrebakedCodecs()}, but every codec class is loaded
-     * through the given class loader, which the module keeps: for codecs that
-     * the beans' own loaders do not see. A class it returns under a codec's
-     * name serves that bean's values, so give only a loader whose classes the
-     * application trusts. On the module path, a codec class must be defined by
-     * that loader itself, not by a parent: Blackbird exports the internal
-     * package that codec classes extend to that loader's unnamed module only.
-     *
-     * @since 3.4
-     */
-    public static BlackbirdModule withPrebakedCodecs(ClassLoader codecLoader) {
-        return new PrebakedModule(PrebakedCodecs.shipped(
-                Objects.requireNonNull(codecLoader, "codecLoader")));
+        return new PrebakedModule(PrebakedCodecs.shipped());
     }
 
     // A module with prebaked codecs. Its own setupModule installs the STATIC
-    // modifiers only, so that no code reachable from it generates or defines
-    // a class (nor, in a native image, includes the code that does).
+    // modifiers only: no code reachable from it calls the generators, the
+    // emitters or a class definer (PrebakedReachabilityTest).
     static final class PrebakedModule extends BlackbirdModule
     {
         private static final long serialVersionUID = 1L;
 
+        // Transient: a module read back from a JDK stream is a new one.
+        private final transient PrebakedCodecs _prebaked = new PrebakedCodecs();
+
+        private final transient StaticCodecs _codecs;
+
         PrebakedModule(StaticCodecs codecs) {
-            super(codecs);
+            _codecs = _prebaked.recording(codecs);
         }
 
         @Override
@@ -131,23 +104,25 @@ public class BlackbirdModule extends JacksonModule
             if (Runtime.version().feature() < 25) {
                 throw _cannotRegister(_requiresJava25(), null);
             }
-            context.addDeserializerModifier(new BBDeserializerModifier(super._codecs));
-            context.addSerializerModifier(new BBSerializerModifier(super._codecs));
+            context.addDeserializerModifier(new BBDeserializerModifier(_codecs));
+            context.addSerializerModifier(new BBSerializerModifier(_codecs));
+        }
+
+        @Override
+        public PrebakedCodecs prebakedCodecs() {
+            return _prebaked;
+        }
+
+        // Module discovery (with the id of new BlackbirdModule()) must not replace it.
+        @Override
+        public Object getRegistrationId() {
+            return PrebakedCodecs.class.getName();
         }
 
         @Override
         public String getModuleName() {
             return BlackbirdModule.class.getSimpleName();
         }
-
-        // Read back as withPrebakedCodecs(), whichever form was written: a stream names no loader.
-        private Object writeReplace() {
-            return new Prebaked();
-        }
-    }
-
-    private static final class Prebaked implements java.io.Serializable {
-        private static final long serialVersionUID = 1L;
 
         private Object readResolve() {
             return withPrebakedCodecs();
@@ -161,7 +136,7 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public PrebakedCodecs prebakedCodecs() {
-        return _prebaked;
+        return null;
     }
 
     /**
@@ -172,8 +147,6 @@ public class BlackbirdModule extends JacksonModule
     public BlackbirdModule(Supplier<MethodHandles.Lookup> lookupS) {
         _lookupSupplier = lookupS;
         _lookupFunction = null;
-        _prebaked = null;
-        _codecs = null;
     }
 
     /**
@@ -184,8 +157,6 @@ public class BlackbirdModule extends JacksonModule
     public BlackbirdModule(Function<Class<?>, MethodHandles.Lookup> lookupF) {
         _lookupSupplier = null;
         _lookupFunction = lookupF;
-        _prebaked = null;
-        _codecs = null;
     }
 
     /**
@@ -244,8 +215,7 @@ public class BlackbirdModule extends JacksonModule
         // Next to a prebaked module (registered before or after), nothing.
         if (context.getOwner() instanceof MapperBuilder<?, ?> builder) {
             boolean[] prebaked = { false };
-            builder.withModules(m -> prebaked[0] |= (m instanceof BlackbirdModule b)
-                    && b._codecs != null);
+            builder.withModules(m -> prebaked[0] |= m instanceof PrebakedModule);
             if (prebaked[0]) {
                 return;
             }
@@ -297,12 +267,6 @@ public class BlackbirdModule extends JacksonModule
         return new IllegalStateException("Cannot register BlackbirdModule: " + reason
                 + ". Remove the registration on this runtime"
                 + " (jackson-module-afterburner supports Java 17 and later).", cause);
-    }
-
-    // Module discovery (with the id of new BlackbirdModule()) must not replace a prebaked one.
-    @Override
-    public Object getRegistrationId() {
-        return (_codecs != null) ? PrebakedCodecs.class.getName() : super.getRegistrationId();
     }
 
     @Override

@@ -2,6 +2,7 @@ package blackbird.jpms.test.beans;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.URL;
@@ -21,15 +22,12 @@ import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
 import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
 
-import blackbird.jpms.test.closed.Closed;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Prebaked codecs of beans in this named module, shipped in an unnamed one:
- * a bean of an exported package uses them (they need Blackbird's internal
- * package, exported to their class loader at lookup); a bean of a package that
- * is only opened to databind gives no codec that links it, and writes as plain.
+ * Blackbird as a named module: prebaked codecs in the unnamed module of a class
+ * loader, with the beans they serve, use Blackbird's internal package, which is
+ * exported to that loader's unnamed module at lookup.
  */
 public class JpmsPrebakedTest
 {
@@ -40,6 +38,29 @@ public class JpmsPrebakedTest
     private static final String INTERNAL = "tools.jackson.module.blackbird.internal";
 
     private static final Module BLACKBIRD = BlackbirdModule.class.getModule();
+
+    // Defines what its URL has itself (in its unnamed module); then asks its parent.
+    static final class ChildFirstLoader extends URLClassLoader
+    {
+        ChildFirstLoader(URL url, ClassLoader parent) {
+            super("beans-and-codecs", new URL[] { url }, parent);
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> c = findLoadedClass(name);
+                if (c != null) {
+                    return c;
+                }
+                try {
+                    return findClass(name);
+                } catch (ClassNotFoundException e) {
+                    return getParent().loadClass(name);
+                }
+            }
+        }
+    }
 
     private static void bake(Path dir, List<Class<?>> beans) throws Exception {
         StaticCodecGenerator.Result r = StaticCodecGenerator.generate(JsonMapper.builder().build(),
@@ -64,16 +85,24 @@ public class JpmsPrebakedTest
         }
     }
 
+    // loader defines a copy of Open and its codecs (generated from that copy).
     // The internal package is exported to the loader a lookup goes through,
     // when it goes through it: not when the module is made, not to its parent.
     @Test
     public void prebakedCodecsOnTheModulePath(@TempDir Path dir) throws Exception {
         assertTrue(BLACKBIRD.isNamed());
-        List<Class<?>> beans = List.of(Open.class, Closed.class);
-        bake(dir, beans);
+        Path file = dir.resolve(Open.class.getName().replace('.', '/') + ".class");
+        Files.createDirectories(file.getParent());
+        try (InputStream in = Open.class.getResourceAsStream("JpmsPrebakedTest$Open.class")) {
+            Files.write(file, in.readAllBytes());
+        }
         try (URLClassLoader parent = new URLClassLoader(new URL[0], getClass().getClassLoader());
-                URLClassLoader loader = new URLClassLoader(new URL[] { dir.toUri().toURL() }, parent)) {
-            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs(loader);
+                URLClassLoader loader = new ChildFirstLoader(dir.toUri().toURL(), parent)) {
+            Class<?> copy = loader.loadClass(Open.class.getName());
+            assertSame(loader.getUnnamedModule(), copy.getModule());
+            List<Class<?>> beans = List.of(copy);
+            bake(dir, beans);
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             assertFalse(exported(loader));
             assertFalse(exported(parent));
             assertSameAsPlain(module, beans);

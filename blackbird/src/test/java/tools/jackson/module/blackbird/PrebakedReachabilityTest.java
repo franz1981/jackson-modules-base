@@ -58,7 +58,7 @@ public class PrebakedReachabilityTest
 
     /**
      * Rapid type analysis over Blackbird's classes, from the prebaked
-     * factories (module discovery off: its provider is the run-time module)
+     * factory (module discovery off: its provider is the run-time module)
      * and the internal classes that prebaked codecs extend and call. A call
      * on an instance reaches the implementations of the classes that
      * reachable code instantiates (and the default methods of the interfaces
@@ -69,8 +69,6 @@ public class PrebakedReachabilityTest
     public void prebakedModuleReachesNoClassDefinition() throws Exception {
         Rta rta = new Rta(blackbirdClasses());
         rta.reachStatic(BB + "BlackbirdModule", "withPrebakedCodecs", "()L" + BB + "BlackbirdModule;");
-        rta.reachStatic(BB + "BlackbirdModule", "withPrebakedCodecs",
-                "(Ljava/lang/ClassLoader;)L" + BB + "BlackbirdModule;");
         for (String name : rta.classes.keySet()) {
             if (name.startsWith(BB + "internal/") && !name.endsWith("/DiscoveredBlackbirdModule")
                     && !name.endsWith("/package-info")) {

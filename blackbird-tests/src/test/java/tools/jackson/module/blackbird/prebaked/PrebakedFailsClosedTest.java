@@ -89,9 +89,10 @@ public class PrebakedFailsClosedTest
         String writer = writerOfA(Prebake.write(dir, JsonMapper.builder().build(), List.of(A.class)));
         Path file = dir.resolve(writer.replace('.', '/') + ".class");
         Files.write(file, failingInit(Files.readAllBytes(file), InternalError.class));
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            ObjectMapper bb = JsonMapper.builder().addModule(Prebake.module(loader)).build();
-            assertThrows(InternalError.class, () -> bb.writeValueAsString(new A()));
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            Object a = Prebake.in(owner, A.class).getConstructor().newInstance();
+            ObjectMapper bb = JsonMapper.builder().addModule(BlackbirdModule.withPrebakedCodecs()).build();
+            assertThrows(InternalError.class, () -> bb.writeValueAsString(a));
         }
     }
 
@@ -112,12 +113,13 @@ public class PrebakedFailsClosedTest
         try (URLClassLoader probe = Prebake.loader(dir)) {
             failure.apply(probe, broken);
         }
-        try (URLClassLoader loader = Prebake.loader(dir)) {
-            BlackbirdModule module = Prebake.module(loader);
+        try (URLClassLoader owner = Prebake.owner(dir)) {
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper plain = JsonMapper.builder().build();
             ObjectMapper bb = JsonMapper.builder().addModule(module).build();
-            for (Class<?> type : List.of(A.class, B.class)) {
-                String json = (type == A.class) ? "{\"a\":1}" : "{\"b\":\"x\"}";
+            for (Class<?> bean : List.of(A.class, B.class)) {
+                String json = (bean == A.class) ? "{\"a\":1}" : "{\"b\":\"x\"}";
+                Class<?> type = Prebake.in(owner, bean);
                 assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(json, type))),
                         attempt(() -> bb.writeValueAsString(bb.readValue(json, type))));
             }
