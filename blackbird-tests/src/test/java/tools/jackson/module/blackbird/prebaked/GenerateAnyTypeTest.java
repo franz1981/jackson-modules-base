@@ -91,13 +91,31 @@ public class GenerateAnyTypeTest
         assertEquals(Map.of(hidden, "hidden class"), skipped);
     }
 
-    // Nor when it is reached: here as the element type of a root collection.
+    // Nor when it is reached: here as the element type of a root collection,
+    // which is reported with both codecs.
     @Test
     public void hiddenClassReached() throws Exception {
+        Class<?> hidden = hiddenGood();
         JavaType list = TypeFactory.createDefaultInstance().constructCollectionType(List.class,
-                hiddenGood());
+                hidden);
         assertOnlyGood(generate(list));
-        assertEquals(Map.of(), skipped);
+        assertEquals(Map.of(list, "no SERIALIZER codec for " + hidden.getName() + ": hidden class; "
+                + "no DESERIALIZER codec for " + hidden.getName() + ": hidden class"), skipped);
+    }
+
+    // A callback that throws is called once, and its exception propagates.
+    @Test
+    public void throwingCallbackCalledOnce() throws Exception {
+        Class<?> hidden = hiddenGood();
+        List<String> reasons = new ArrayList<>();
+        IllegalStateException thrown = new IllegalStateException("callback");
+        assertSame(thrown, assertThrows(IllegalStateException.class,
+                () -> StaticCodecGenerator.generate(JsonMapper.builder().build(), List.of(hidden),
+                        (type, reason) -> {
+                            reasons.add(reason);
+                            throw thrown;
+                        })));
+        assertEquals(List.of("hidden class"), reasons);
     }
 
     public static class Boom {
@@ -160,12 +178,14 @@ public class GenerateAnyTypeTest
                 .addModule(new SimpleModule().setSerializerModifier(throwing)).build(),
                 Boom.class, HasReached.class);
         assertEquals(Map.of(Boom.class, "failed: java.lang.Exception: checked Boom"), skipped);
+        // Boom's deserializer does not fail: its reader is generated.
+        assertTrue(beans.contains(Boom.class.getName()), beans.toString());
         assertTrue(beans.contains(HasReached.class.getName()), beans.toString());
         assertFalse(beans.contains(Reached.class.getName()), beans.toString());
     }
 
     // A root whose deserializer fails still has the property types of its
-    // serializer walked: the deserializer is resolved last.
+    // serializer walked: each side costs only its own codecs.
     @Test
     public void rootWhoseDeserializerFails() {
         ValueDeserializerModifier throwing = new ValueDeserializerModifier() {

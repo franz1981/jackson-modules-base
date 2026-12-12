@@ -1,16 +1,21 @@
 package tools.jackson.module.blackbird;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
@@ -57,10 +62,15 @@ public final class StaticCodecGenerator
      * Generates the codecs of the given types as a copy of {@code mapper} (with
      * Blackbird in place of any registered BlackbirdModule) resolves them, and
      * of the declared property types they reach (values of other run-time
-     * types must be given as types). A type whose resolution fails, whose walk
-     * reaches more than 10,000 types, or a hidden class, is passed to
-     * {@code skipped} with the reason and costs only its own codecs. The
-     * result does not depend on the order of the types.
+     * types must be given as types; a reached type nested more than 8 levels
+     * deep is not walked). Passed to {@code skipped} with the reason, once
+     * per reason: a type that is a hidden class; a type whose serializer
+     * (with the walk) or deserializer fails to resolve, which costs it only
+     * that side's codecs; a type whose walk reaches more than 10,000 types;
+     * and the type during whose resolution Blackbird planned a codec that is
+     * not generated (a hidden class, a method over the size limit, a class
+     * that does not work in this JVM). The result does not depend on the
+     * order of the types.
      *
      * @throws IllegalStateException when this runtime cannot emit codecs (before Java 25)
      */
@@ -75,39 +85,61 @@ public final class StaticCodecGenerator
         ObjectMapper copy = mapper.rebuild()
                 .addModule(new BlackbirdModule.PrebakedModule(definer)).build();
         for (Type type : types) {
-            try {
-                JavaType javaType = copy.constructType(type);
-                if (javaType.getRawClass().isHidden()) {
-                    // Its name differs from one JVM to the next.
-                    skipped.accept(type, "hidden class");
-                    continue;
-                }
-                copy._serializationContext().findRootValueSerializer(javaType);
-                if (!walk(copy, javaType)) {
-                    skipped.accept(type, "reaches more than " + MAX_WALKED_TYPES + " types");
-                    continue;
-                }
-                // Last: a deserializer that fails must not keep the property
-                // types from the walk.
-                copy._deserializationContext().findRootValueDeserializer(javaType);
-            } catch (Throwable e) {
-                // A bad root costs only its own codecs; the JVM's own errors
-                // other than stack overflow are rethrown.
-                if (e instanceof VirtualMachineError && !(e instanceof StackOverflowError)) {
-                    throw e;
-                }
-                String why;
-                try {
-                    why = e.toString();
-                } catch (Throwable t) { // user code too
-                    why = e.getClass().getName();
-                }
-                skipped.accept(type, "failed: " + why);
+            Set<String> why = new LinkedHashSet<>();
+            JavaType[] javaType = new JavaType[1];
+            attempt(why, () -> {
+                javaType[0] = copy.constructType(type);
+                // Its name differs from one JVM to the next.
+                return javaType[0].getRawClass().isHidden() ? "hidden class" : null;
+            });
+            if (why.isEmpty()) {
+                // Each side alone: one that fails costs only its own codecs.
+                attempt(why, () -> {
+                    copy._serializationContext().findRootValueSerializer(javaType[0]);
+                    return walk(copy, javaType[0]) ? null
+                            : "reaches more than " + MAX_WALKED_TYPES + " types";
+                });
+                attempt(why, () -> {
+                    copy._deserializationContext().findRootValueDeserializer(javaType[0]);
+                    return null;
+                });
+            }
+            why.addAll(definer.dropped());
+            // Outside the attempts: a callback that throws is called once.
+            for (String reason : why) {
+                skipped.accept(type, reason);
             }
         }
         synchronized (definer) {
             return new Result(Collections.unmodifiableMap(new TreeMap<>(definer._files)),
                     Collections.unmodifiableMap(new TreeMap<>(definer._defined)));
+        }
+    }
+
+    // Adds why the step failed, if it did (its reason, or the failure).
+    private static void attempt(Set<String> why, Supplier<String> step) {
+        try {
+            String reason = step.get();
+            if (reason != null) {
+                why.add(reason);
+            }
+        } catch (Throwable e) {
+            why.add(failed(e));
+        }
+    }
+
+    // A failure costs only the codecs concerned; the JVM's own errors other
+    // than a stack overflow, also from a codec's constructor, propagate.
+    private static String failed(Throwable e) {
+        Throwable t = (e instanceof InvocationTargetException && e.getCause() != null)
+                ? e.getCause() : e;
+        if (t instanceof VirtualMachineError vme && !(t instanceof StackOverflowError)) {
+            throw vme;
+        }
+        try {
+            return "failed: " + e;
+        } catch (Throwable x) { // user code too
+            return "failed: " + e.getClass().getName();
         }
     }
 
@@ -137,12 +169,10 @@ public final class StaticCodecGenerator
                 copy._serializationContext().findValueSerializer(javaType);
                 enqueuePropertyTypes(copy, javaType, seen, reached);
             } catch (Throwable e) {
-                if (e instanceof VirtualMachineError && !(e instanceof StackOverflowError)) {
-                    throw e;
-                }
                 // Not a root: what fails here fails the same way at run time.
+                String why = failed(e);
                 CodegenDebug.log(() -> "prebake: no serializer for reached type "
-                        + javaType + ": " + e);
+                        + javaType + ": " + why);
             }
         }
         return true;
@@ -195,29 +225,50 @@ public final class StaticCodecGenerator
     }
 
     // Emits the class of each plan once, and keeps it once it is known to be
-    // usable here. The copy keeps stock codecs: a plan takes any bean
-    // (de)serializer as a child's.
+    // usable here; returns no codec, so the copy keeps stock (de)serializers,
+    // which a plan takes as a child's as it would a codec.
     private static final class Definer implements StaticCodecs
     {
         final Map<String, String> _defined = new TreeMap<>();
         final Map<String, byte[]> _files = new TreeMap<>();
+        // The planned codecs not generated since the last dropped(), and why.
+        private final List<String> _dropped = new ArrayList<>();
 
         @Override
-        public synchronized Object codec(Plan plan) throws ReflectiveOperationException {
+        public synchronized Object codec(Plan plan) {
             if (_defined.containsKey(plan.className())) {
                 return null;
             }
-            byte[] bytes = plan.emitClass();
-            // Over the size limit, or a hidden bean (whose name differs from
-            // one JVM to the next): stock here, and at run time.
-            if (bytes != null && !plan.beanClass().isHidden()
-                    && plan.instantiate(new CodecLoader(plan.beanClass().getClassLoader())
-                            .define(plan.className(), bytes)) != null) {
-                _defined.put(plan.className(),
-                        PrebakedCodecs.lookupClass(plan.beanClass()).getName());
-                _files.put(plan.className().replace('.', '/') + ".class", bytes);
+            String why = null;
+            try {
+                byte[] bytes;
+                if (plan.beanClass().isHidden()) {
+                    // Its name differs from one JVM to the next.
+                    why = "hidden class";
+                } else if ((bytes = plan.emitClass()) == null) {
+                    why = "a method over the size limit";
+                } else if (plan.instantiate(new CodecLoader(plan.beanClass().getClassLoader())
+                        .define(plan.className(), bytes)) == null) {
+                    why = "its class loader resolves a class it links to another class";
+                } else {
+                    _defined.put(plan.className(),
+                            PrebakedCodecs.lookupClass(plan.beanClass()).getName());
+                    _files.put(plan.className().replace('.', '/') + ".class", bytes);
+                }
+            } catch (Throwable e) {
+                why = failed(e);
+            }
+            if (why != null) {
+                _dropped.add("no " + plan.direction() + " codec for " + plan.beanClass().getName()
+                        + ": " + why);
             }
             return null;
+        }
+
+        synchronized List<String> dropped() {
+            List<String> list = List.copyOf(_dropped);
+            _dropped.clear();
+            return list;
         }
     }
 

@@ -95,11 +95,15 @@ public class PrebakedScaleTest
     // and the call succeeds.
     @Test
     public void tooManyProperties() throws Exception {
-        assertEquals(Map.of(), wide("scale.gen.Many", 400, 20).classNames());
+        List<String> reasons = new ArrayList<>();
+        assertEquals(Map.of(), wide("scale.gen.Many", 400, 20, reasons).classNames());
+        assertEquals(List.of(
+                "no SERIALIZER codec for scale.gen.Many: a method over the size limit",
+                "no DESERIALIZER codec for scale.gen.Many: a method over the size limit"), reasons);
     }
 
-    private static StaticCodecGenerator.Result wide(String name, int count, int nameLength)
-            throws Exception {
+    private static StaticCodecGenerator.Result wide(String name, int count, int nameLength,
+            List<String> reasons) throws Exception {
         List<String> fields = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             fields.add(String.format("p%03d", i) + "x".repeat(nameLength - 4));
@@ -108,7 +112,7 @@ public class PrebakedScaleTest
         beans.add(name, bean(name, fields, "s"));
         Class<?> wide = Class.forName(name, false, beans);
         StaticCodecGenerator.Result r = StaticCodecGenerator.generate(JsonMapper.builder().build(),
-                List.of(wide), (t, reason) -> fail(t + ": " + reason));
+                List.of(wide), (t, reason) -> reasons.add(reason));
         StringBuilder json = new StringBuilder("{\"s\":\"x\"");
         for (int i = 0; i < fields.size(); i++) {
             json.append(",\"").append(fields.get(i)).append("\":").append(i);

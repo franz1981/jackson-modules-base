@@ -3,6 +3,7 @@ package tools.jackson.module.blackbird.prebaked;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -194,7 +195,7 @@ public class PrebakedLoaderTest
 
     // At build time: a bean whose own loader has another copy of the type its
     // (inherited) getter returns. The build JVM does not use the writer, so
-    // it is not shipped.
+    // it is not shipped, and is reported.
     @Test
     public void codecNotUsedAtBuildTimeIsNotShipped() throws Exception {
         copy(KidGetterBean.class);
@@ -203,8 +204,11 @@ public class PrebakedLoaderTest
                 PrebakedLoaderTest.class.getClassLoader(), dir.toUri().toURL())) {
             Class<?> bean = loader.loadClass(KidGetterBean.class.getName());
             assertNotSame(KidGetterBean.class, bean);
+            List<String> reasons = new ArrayList<>();
             StaticCodecGenerator.Result r = StaticCodecGenerator.generate(
-                    JsonMapper.builder().build(), List.of(bean), (t, why) -> fail(t + ": " + why));
+                    JsonMapper.builder().build(), List.of(bean), (t, why) -> reasons.add(why));
+            assertEquals(List.of("no SERIALIZER codec for " + bean.getName()
+                    + ": its class loader resolves a class it links to another class"), reasons);
             List<String> writers = r.classNames().entrySet().stream()
                     .filter(e -> e.getKey().contains(".BBWriter_")).map(Map.Entry::getValue)
                     .toList();
