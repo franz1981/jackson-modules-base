@@ -166,7 +166,6 @@ public final class StaticCodecGenerator
             }
             JavaType javaType = reached.poll();
             try {
-                copy._serializationContext().findValueSerializer(javaType);
                 enqueuePropertyTypes(copy, javaType, seen, reached);
             } catch (Throwable e) {
                 // Not a root: what fails here fails the same way at run time.
