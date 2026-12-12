@@ -23,6 +23,7 @@ import tools.jackson.databind.ser.jdk.NumberSerializers;
 import tools.jackson.databind.ser.jdk.StringSerializer;
 import tools.jackson.databind.ser.std.NullSerializer;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
 import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
 import tools.jackson.module.blackbird.codegen.WriterCodegen.GenWProp;
@@ -96,6 +97,7 @@ final class BBWriterFactory
                 CodegenDebug.log(() -> "writer tryGenerate " + delegate.handledType().getName() + " threw:");
                 t.printStackTrace();
             }
+            staticCodecs.failed(delegate.handledType(), Direction.SERIALIZER, t);
             CodegenFallbacks.generationFailure(delegate.handledType(), t);
             return null;
         }

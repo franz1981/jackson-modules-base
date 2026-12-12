@@ -78,7 +78,7 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs() {
-        return new PrebakedModule(PrebakedCodecs.shipped());
+        return new PrebakedModule(null);
     }
 
     // A module with prebaked codecs. Its own setupModule installs the STATIC
@@ -93,8 +93,9 @@ public class BlackbirdModule extends JacksonModule
 
         private final transient StaticCodecs _codecs;
 
+        // codecs: StaticCodecGenerator's, not recorded; null: the shipped ones.
         PrebakedModule(StaticCodecs codecs) {
-            _codecs = _prebaked.recording(codecs);
+            _codecs = (codecs != null) ? codecs : _prebaked.recording(PrebakedCodecs.shipped());
         }
 
         @Override

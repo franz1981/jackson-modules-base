@@ -7,15 +7,19 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.DeserializationConfig;
 import tools.jackson.databind.JavaType;
+import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationConfig;
 import tools.jackson.databind.SerializationContext;
@@ -25,6 +29,7 @@ import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.deser.ValueDeserializerModifier;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ser.BeanPropertyWriter;
 import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.databind.type.CollectionLikeType;
 import tools.jackson.databind.type.TypeBindings;
@@ -88,7 +93,8 @@ public class GenerateAnyTypeTest
         Class<?> hidden = hiddenGood();
         assertTrue(hidden.isHidden());
         assertOnlyGood(generate(hidden));
-        assertEquals(Map.of(hidden, "hidden class"), skipped);
+        assertEquals(Map.of(hidden, "no SERIALIZER codec for " + hidden.getName() + ": hidden class; "
+                + "no DESERIALIZER codec for " + hidden.getName() + ": hidden class"), skipped);
     }
 
     // Nor when it is reached: here as the element type of a root collection,
@@ -115,7 +121,7 @@ public class GenerateAnyTypeTest
                             reasons.add(reason);
                             throw thrown;
                         })));
-        assertEquals(List.of("hidden class"), reasons);
+        assertEquals(List.of("no SERIALIZER codec for " + hidden.getName() + ": hidden class"), reasons);
     }
 
     public static class Boom {
@@ -146,7 +152,9 @@ public class GenerateAnyTypeTest
             }
         };
         assertOnlyGood(generate(JsonMapper.builder().addTypeModifier(boom).build(), Boom.class));
-        assertEquals(Map.of(Boom.class, "failed: " + undescribable.getClass().getName()), skipped);
+        String failed = ": failed: " + undescribable.getClass().getName();
+        assertEquals(Map.of(Boom.class, "no SERIALIZER codec for " + Boom.class.getName() + failed
+                + "; no DESERIALIZER codec for " + Boom.class.getName() + failed), skipped);
     }
 
     public static class Reached {
@@ -160,7 +168,8 @@ public class GenerateAnyTypeTest
     }
 
     // User code that throws a checked exception (as Kotlin code can), for a
-    // root (Boom) and for a type only reached from a root (Reached).
+    // root (Boom) and for a type only reached from a root (Reached), which is
+    // reported under that root.
     @Test
     public void checkedExceptionFromUserCode() {
         ValueSerializerModifier throwing = new ValueSerializerModifier() {
@@ -177,7 +186,10 @@ public class GenerateAnyTypeTest
         List<String> beans = generate(JsonMapper.builder()
                 .addModule(new SimpleModule().setSerializerModifier(throwing)).build(),
                 Boom.class, HasReached.class);
-        assertEquals(Map.of(Boom.class, "failed: java.lang.Exception: checked Boom"), skipped);
+        assertEquals(Map.of(Boom.class, "no SERIALIZER codec for " + Boom.class.getName()
+                + ": failed: java.lang.Exception: checked Boom",
+                HasReached.class, "no SERIALIZER codec for " + Reached.class.getName()
+                + ": failed: java.lang.Exception: checked Reached"), skipped);
         // Boom's deserializer does not fail: its reader is generated.
         assertTrue(beans.contains(Boom.class.getName()), beans.toString());
         assertTrue(beans.contains(HasReached.class.getName()), beans.toString());
@@ -203,14 +215,170 @@ public class GenerateAnyTypeTest
         List<String> beans = generate(JsonMapper.builder()
                 .addModule(new SimpleModule().setDeserializerModifier(throwing)).build(),
                 HasReached.class);
-        assertEquals(Map.of(HasReached.class, "failed: java.lang.IllegalStateException: no deserializer"),
-                skipped);
+        assertEquals(Map.of(HasReached.class, "no DESERIALIZER codec for " + HasReached.class.getName()
+                + ": failed: java.lang.IllegalStateException: no deserializer"), skipped);
         assertTrue(beans.contains(Reached.class.getName()), beans.toString());
     }
 
     @SuppressWarnings("unchecked")
     private static <E extends Throwable> ValueSerializer<?> sneakyThrow(Throwable t) throws E {
         throw (E) t;
+    }
+
+    // Has two setters for one property, which databind cannot choose between.
+    public static class Conflicting {
+        public int getX() {
+            return 0;
+        }
+
+        @JsonProperty("x")
+        public void setX(List<String> x) { }
+
+        @JsonProperty("x")
+        public void setX(Map<String, String> x) { }
+    }
+
+    // A root that keeps its writer and loses its reader: the report says which.
+    @Test
+    public void rootThatLosesOneSide() {
+        List<String> beans = generate(Conflicting.class);
+        assertEquals(List.of(Conflicting.class.getName()), beans.stream()
+                .filter(b -> !b.equals(GOOD)).toList());
+        String why = skipped.get(Conflicting.class);
+        assertTrue(why != null && why.startsWith("no DESERIALIZER codec for "
+                + Conflicting.class.getName() + ": failed: ")
+                && why.contains("Conflicting setter definitions"), skipped.toString());
+    }
+
+    // Its description (user code) counts the calls.
+    static final class Described extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        int described;
+
+        Described(String message) {
+            super(message);
+        }
+
+        @Override
+        public String toString() {
+            described++;
+            return super.toString();
+        }
+    }
+
+    // A failure is described once, when it is reported: here the callback
+    // throws at the first report, and the second failure is never described.
+    @Test
+    public void failureDescribedOnlyWhenReported() {
+        Described ser = new Described("ser");
+        Described deser = new Described("deser");
+        ObjectMapper mapper = JsonMapper.builder().addModule(new SimpleModule()
+                .setSerializerModifier(new ValueSerializerModifier() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public ValueSerializer<?> modifySerializer(SerializationConfig config,
+                            BeanDescription.Supplier beanDesc, ValueSerializer<?> serializer) {
+                        if (beanDesc.getBeanClass() == Reached.class) {
+                            throw ser;
+                        }
+                        return serializer;
+                    }
+                })
+                .setDeserializerModifier(new ValueDeserializerModifier() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public ValueDeserializer<?> modifyDeserializer(DeserializationConfig config,
+                            BeanDescription.Supplier beanDesc, ValueDeserializer<?> deserializer) {
+                        if (beanDesc.getBeanClass() == HasReached.class) {
+                            throw deser;
+                        }
+                        return deserializer;
+                    }
+                })).build();
+        IllegalStateException thrown = new IllegalStateException("callback");
+        assertSame(thrown, assertThrows(IllegalStateException.class,
+                () -> StaticCodecGenerator.generate(mapper, List.of(HasReached.class), (t, why) -> {
+                    throw thrown;
+                })));
+        assertEquals(1, ser.described);
+        assertEquals(0, deser.described);
+    }
+
+    // The JVM's own error from a description propagates, as from the failure.
+    @Test
+    public void jvmErrorFromADescription() {
+        InternalError jvm = new InternalError("description");
+        RuntimeException undescribable = new RuntimeException() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public String toString() {
+                throw jvm;
+            }
+        };
+        ObjectMapper mapper = JsonMapper.builder().addModule(new SimpleModule()
+                .setSerializerModifier(new ValueSerializerModifier() {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public ValueSerializer<?> modifySerializer(SerializationConfig config,
+                            BeanDescription.Supplier beanDesc, ValueSerializer<?> serializer) {
+                        if (beanDesc.getBeanClass() == Reached.class) {
+                            throw undescribable;
+                        }
+                        return serializer;
+                    }
+                })).build();
+        assertSame(jvm, assertThrows(InternalError.class, () -> StaticCodecGenerator.generate(
+                mapper, List.of(HasReached.class), (t, why) -> { })));
+    }
+
+    public static final class Viewed {
+        public int v;
+    }
+
+    public static class HasViewed {
+        public Viewed viewed;
+    }
+
+    // Blackbird's own planning fails for Viewed (a property writer that fails
+    // when Blackbird asks it for its views): reported for Viewed, also when
+    // Viewed is resolved inside its root's resolution. In strict mode (the
+    // test suites) the failure also fails the root's side.
+    @Test
+    public void planningFailureReportedForItsBean() {
+        ValueSerializerModifier failing = new ValueSerializerModifier() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public List<BeanPropertyWriter> changeProperties(SerializationConfig config,
+                    BeanDescription.Supplier beanDesc, List<BeanPropertyWriter> props) {
+                if (beanDesc.getBeanClass() != Viewed.class) {
+                    return props;
+                }
+                return List.of(new BeanPropertyWriter(props.get(0)) {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public Class<?>[] getViews() {
+                        // Called by Blackbird (not by databind under Blackbird's frames).
+                        if (StackWalker.getInstance().walk(frames -> frames.skip(1).findFirst())
+                                .orElseThrow().getClassName().startsWith("tools.jackson.module.blackbird.")) {
+                            throw new IllegalStateException("views");
+                        }
+                        return super.getViews();
+                    }
+                });
+            }
+        };
+        generate(JsonMapper.builder().disable(MapperFeature.DEFAULT_VIEW_INCLUSION)
+                .addModule(new SimpleModule().setSerializerModifier(failing)).build(),
+                HasViewed.class);
+        String why = skipped.get(HasViewed.class);
+        assertTrue(why != null && why.startsWith("no SERIALIZER codec for " + Viewed.class.getName()
+                + ": failed: java.lang.IllegalStateException: views"), skipped.toString());
     }
 
     public static class Late {
@@ -252,14 +420,16 @@ public class GenerateAnyTypeTest
 
     // Types whose walk recurses without end: each costs only its own codecs.
     // Growth in depth ends at the depth bound, before the count bound. The
-    // deserializer of Grow overflows the stack in databind, as without
-    // Blackbird.
+    // deserializer of Grow fails in databind, as without Blackbird (with a
+    // StackOverflowError today; the test does not depend on which failure).
     @Test
     public void growingGenericTypes() {
         generate(GenerateModels.Grow.class);
         generate(GenerateModels.GrowGetterOnly.class);
-        assertEquals(Map.of(GenerateModels.Grow.class, "failed: java.lang.StackOverflowError"),
-                skipped);
+        assertEquals(Set.of(GenerateModels.Grow.class), skipped.keySet());
+        String grow = skipped.get(GenerateModels.Grow.class);
+        assertTrue(grow.startsWith("no DESERIALIZER codec for " + GenerateModels.Grow.class.getName()
+                + ": failed: ") && !grow.contains("; "), grow);
     }
 
     // A type whose walk grows in breadth: the walk stops after a count of
@@ -268,8 +438,9 @@ public class GenerateAnyTypeTest
     @Timeout(10)
     public void genericTypesGrowingInBreadth() {
         generate(GenerateModels.Wide.class);
-        assertTrue(skipped.get(GenerateModels.Wide.class).startsWith("reaches more than"),
-                skipped.toString());
+        assertEquals(Map.of(GenerateModels.Wide.class, "no SERIALIZER codec for types "
+                + TypeFactory.createDefaultInstance().constructType(GenerateModels.Wide.class).toCanonical()
+                + " reaches beyond 10000: not walked"), skipped);
     }
 
     @Test

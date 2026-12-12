@@ -1,6 +1,5 @@
 package tools.jackson.module.blackbird;
 
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -57,9 +56,7 @@ public final class PrebakedCodecs
                 exportInternal(loader);
                 return plan.instantiate(Class.forName(plan.className(), false, loader));
             } catch (Throwable e) {
-                Throwable t = (e instanceof InvocationTargetException && e.getCause() != null)
-                        ? e.getCause() : e;
-                if (t instanceof VirtualMachineError vme) {
+                if (e instanceof VirtualMachineError vme) {
                     throw vme;
                 }
                 CodegenDebug.log(() -> plan.direction() + " no prebaked codec "

@@ -102,6 +102,16 @@ public class PrebakedScaleTest
                 "no DESERIALIZER codec for scale.gen.Many: a method over the size limit"), reasons);
     }
 
+    // Also one over the 64 KiB per method that the ClassFile API refuses.
+    @Test
+    public void farTooManyProperties() throws Exception {
+        List<String> reasons = new ArrayList<>();
+        assertEquals(Map.of(), wide("scale.gen.Huge", 4000, 6, reasons).classNames());
+        assertEquals(List.of(
+                "no SERIALIZER codec for scale.gen.Huge: a method over the size limit",
+                "no DESERIALIZER codec for scale.gen.Huge: a method over the size limit"), reasons);
+    }
+
     private static StaticCodecGenerator.Result wide(String name, int count, int nameLength,
             List<String> reasons) throws Exception {
         List<String> fields = new ArrayList<>();

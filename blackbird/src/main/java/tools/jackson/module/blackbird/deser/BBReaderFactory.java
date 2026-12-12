@@ -31,6 +31,7 @@ import tools.jackson.databind.deser.std.StdValueInstantiator;
 import tools.jackson.databind.introspect.AnnotatedConstructor;
 import tools.jackson.databind.introspect.AnnotatedField;
 import tools.jackson.databind.introspect.AnnotatedMethod;
+import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
 import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
@@ -119,6 +120,7 @@ final class BBReaderFactory
                 CodegenDebug.log(() -> "reader tryGenerate " + delegate.handledType().getName() + " threw:");
                 t.printStackTrace();
             }
+            staticCodecs.failed(delegate.handledType(), Direction.DESERIALIZER, t);
             CodegenFallbacks.generationFailure(delegate.handledType(), t);
             return null;
         }

@@ -2,6 +2,7 @@ package tools.jackson.module.blackbird.codegen;
 
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Collection;
@@ -42,6 +43,9 @@ public interface StaticCodecs
 {
     /** The codec of the plan (an instance of its class), or null: the bean stays stock. */
     Object codec(Plan plan) throws ReflectiveOperationException;
+
+    /** Told of a failure that left the bean stock (only StaticCodecGenerator listens). */
+    default void failed(Class<?> beanClass, Direction direction, Throwable failure) { }
 
     /** False in HIDDEN linkage. */
     default boolean linksStatically() {
@@ -167,7 +171,14 @@ public interface StaticCodecs
                     }
                 }
             }
-            return codecClass.getConstructor(CodecArguments.class).newInstance(args);
+            try {
+                return codecClass.getConstructor(CodecArguments.class).newInstance(args);
+            } catch (InvocationTargetException e) {
+                if (e.getCause() instanceof VirtualMachineError vme) {
+                    throw vme; // as if the constructor were called directly
+                }
+                throw e;
+            }
         }
     }
 
