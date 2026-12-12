@@ -209,7 +209,7 @@ public final class WriterCodegen
                 handleName, views, includeByDefault, nativePolyWrites, form);
         return (ValueSerializer<Object>) codecs.codec(new StaticCodecs.Plan(beanClass,
                 Direction.SERIALIZER, key,
-                className, () -> ClassFileEmitters.emit(plan),
+                className, plan,
                 new CodecArguments(fallback, null, layout.toString(), data.toArray()),
                 GeneratedWriterBase.class, linked));
     }

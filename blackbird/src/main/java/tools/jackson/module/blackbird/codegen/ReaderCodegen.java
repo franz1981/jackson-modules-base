@@ -311,7 +311,7 @@ public final class ReaderCodegen
                 injectables, views, matchArms, localNames, inputNames, form);
         return (ValueDeserializer<Object>) codecs.codec(new StaticCodecs.Plan(beanClass,
                 Direction.DESERIALIZER, key,
-                className, () -> ClassFileEmitters.emit(plan),
+                className, plan,
                 new CodecArguments(source, beanProps, layout.toString(), data.toArray()),
                 (mode == Mode.BUILDER) ? GeneratedBuilderBase.class : GeneratedReaderBase.class,
                 linked));

@@ -130,25 +130,22 @@ public interface StaticCodecs
             CodecArguments.class, ClassDataBootstrap.class, GeneratedBuilderBase.class,
             GeneratedReaderBase.class, GeneratedWriterBase.class, WriteHelpers.class);
 
-    // Not a Supplier: only emitClass calls it, so that a codec lookup, which
-    // never does, reaches no emitter.
-    interface Emitter {
-        byte[] emit();
-    }
-
     /**
      * A codec as Blackbird plans it: the key covers everything the class
      * bytes depend on, and the class name carries the bean name and a digest
-     * of the key. linked: the classes the codec links (NAMED, the bean, and
-     * the declaring classes and descriptor types of its members).
+     * of the key. emitted: the emitter's input, a ReaderCodegen.Plan or a
+     * WriterCodegen.Plan. linked: the classes the codec links (NAMED, the bean,
+     * and the declaring classes and descriptor types of its members).
      */
     record Plan(Class<?> beanClass, Direction direction, String key, String className,
-            Emitter emitter, CodecArguments args, Class<?> base,
+            Object emitted, CodecArguments args, Class<?> base,
             Collection<Class<?>> linked)
     {
         /** The class bytes, or null when a method would be over the size limit. */
         public byte[] emitClass() {
-            byte[] bytes = emitter.emit();
+            byte[] bytes = (emitted instanceof ReaderCodegen.Plan reader)
+                    ? ClassFileEmitters.emit(reader)
+                    : ClassFileEmitters.emit((WriterCodegen.Plan) emitted);
             if (bytes != null) {
                 CodegenDump.dump(className, bytes);
             }
