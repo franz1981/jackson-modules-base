@@ -6,7 +6,6 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -53,26 +52,5 @@ public final class Prebake
     /** BlackbirdModule.withPrebakedCodecs(loader): the codecs come from loader. */
     public static BlackbirdModule module(ClassLoader loader) {
         return BlackbirdModule.withPrebakedCodecs(loader);
-    }
-
-    /** The bean class names of codec class names (inverse of the codec class naming). */
-    public static List<String> beans(Collection<String> classNames) {
-        return classNames.stream().map(Prebake::bean).toList();
-    }
-
-    private static String bean(String className) {
-        String s = className.substring(className.lastIndexOf('.') + 1);
-        s = s.substring(s.indexOf('_') + 1, s.length() - 33);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '_' && i + 1 < s.length() && s.charAt(i + 1) == '_') {
-                sb.append('_');
-                i++;
-            } else {
-                sb.append(c == '_' ? '.' : c);
-            }
-        }
-        return sb.toString();
     }
 }

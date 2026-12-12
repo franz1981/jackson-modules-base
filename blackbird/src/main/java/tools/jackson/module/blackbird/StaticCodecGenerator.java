@@ -7,11 +7,9 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.function.BiConsumer;
 
 import tools.jackson.databind.JavaType;
@@ -35,11 +33,14 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
 public final class StaticCodecGenerator
 {
     /**
-     * The class files to put on the application class path, by resource
-     * path, and the names of those classes (which a native image must
-     * register for reflective instantiation).
+     * The class files, by resource path, and the names of those classes
+     * (which a native image must register for reflective instantiation),
+     * each mapped to the class whose loader
+     * {@link BlackbirdModule#withPrebakedCodecs()} loads it through: its bean
+     * class (a builder-based reader's builder), or a Blackbird class for a
+     * bean of the JDK. Each must be defined by that class's loader.
      */
-    public record Result(Map<String, byte[]> files, List<String> classNames) {}
+    public record Result(Map<String, byte[]> files, Map<String, String> classNames) {}
 
     // A reached type (out of its containers) nested deeper than this is not
     // walked: a generic type whose property types grow (Node<T> with a
@@ -106,7 +107,7 @@ public final class StaticCodecGenerator
         }
         synchronized (definer) {
             return new Result(Collections.unmodifiableMap(new TreeMap<>(definer._files)),
-                    List.copyOf(definer._defined));
+                    Collections.unmodifiableMap(new TreeMap<>(definer._defined)));
         }
     }
 
@@ -198,12 +199,12 @@ public final class StaticCodecGenerator
     // (de)serializer as a child's.
     private static final class Definer implements StaticCodecs
     {
-        final Set<String> _defined = new TreeSet<>();
+        final Map<String, String> _defined = new TreeMap<>();
         final Map<String, byte[]> _files = new TreeMap<>();
 
         @Override
         public synchronized Object codec(Plan plan) throws ReflectiveOperationException {
-            if (_defined.contains(plan.className())) {
+            if (_defined.containsKey(plan.className())) {
                 return null;
             }
             byte[] bytes = plan.emitClass();
@@ -212,7 +213,8 @@ public final class StaticCodecGenerator
             if (bytes != null && !plan.beanClass().isHidden()
                     && plan.instantiate(new CodecLoader(plan.beanClass().getClassLoader())
                             .define(plan.className(), bytes)) != null) {
-                _defined.add(plan.className());
+                _defined.put(plan.className(),
+                        PrebakedCodecs.lookupClass(plan.beanClass()).getName());
                 _files.put(plan.className().replace('.', '/') + ".class", bytes);
             }
             return null;

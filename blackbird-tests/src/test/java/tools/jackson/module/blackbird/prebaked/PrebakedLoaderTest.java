@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
 
@@ -213,8 +214,9 @@ public class PrebakedLoaderTest
             assertNotSame(KidGetterBean.class, bean);
             StaticCodecGenerator.Result r = StaticCodecGenerator.generate(
                     JsonMapper.builder().build(), List.of(bean), (t, why) -> fail(t + ": " + why));
-            List<String> writers = Prebake.beans(r.classNames().stream()
-                    .filter(n -> n.contains(".BBWriter_")).toList());
+            List<String> writers = r.classNames().entrySet().stream()
+                    .filter(e -> e.getKey().contains(".BBWriter_")).map(Map.Entry::getValue)
+                    .toList();
             assertEquals(List.of(Kid.class.getName()), writers, r.classNames().toString());
             assertEquals(r.classNames().size(), r.files().size());
         }

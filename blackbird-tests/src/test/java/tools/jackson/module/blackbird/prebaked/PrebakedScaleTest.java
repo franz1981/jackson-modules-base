@@ -96,7 +96,7 @@ public class PrebakedScaleTest
     // and the call succeeds.
     @Test
     public void tooManyProperties() throws Exception {
-        assertEquals(List.of(), wide("scale.gen.Many", 400, 20).classNames());
+        assertEquals(Map.of(), wide("scale.gen.Many", 400, 20).classNames());
     }
 
     private static StaticCodecGenerator.Result wide(String name, int count, int nameLength)

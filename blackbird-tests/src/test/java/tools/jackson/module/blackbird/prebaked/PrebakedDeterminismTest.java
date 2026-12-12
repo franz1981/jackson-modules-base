@@ -27,7 +27,6 @@ import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.PropertyWriter;
 import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
-import tools.jackson.module.blackbird.testutil.Prebake;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,8 +98,7 @@ public class PrebakedDeterminismTest
         assertEquals(Set.of(Bad.class), skipped1.keySet());
         assertEquals(skipped1, skipped2);
         assertEquals(r1.classNames(), r2.classNames());
-        assertTrue(Prebake.beans(r1.classNames()).contains(Leaf.class.getName()),
-                r1.classNames().toString());
+        assertTrue(r1.classNames().containsValue(Leaf.class.getName()), r1.classNames().toString());
     }
 
     public static class FailsAsRoot {
@@ -167,8 +165,7 @@ public class PrebakedDeterminismTest
         assertEquals(Set.of(FailsAsRoot.class), skipped1.keySet());
         assertEquals(skipped1, skipped2);
         assertEquals(r1.classNames(), r2.classNames());
-        assertTrue(Prebake.beans(r1.classNames()).contains(Leaf.class.getName()),
-                r1.classNames().toString());
+        assertTrue(r1.classNames().containsValue(Leaf.class.getName()), r1.classNames().toString());
     }
 
     private static StaticCodecGenerator.Result generate(List<Class<?>> types) {

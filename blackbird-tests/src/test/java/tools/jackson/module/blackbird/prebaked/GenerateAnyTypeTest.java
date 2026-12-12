@@ -31,7 +31,6 @@ import tools.jackson.databind.type.TypeBindings;
 import tools.jackson.databind.type.TypeFactory;
 import tools.jackson.databind.type.TypeModifier;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
-import tools.jackson.module.blackbird.testutil.Prebake;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,7 +55,7 @@ public class GenerateAnyTypeTest
         skipped = new LinkedHashMap<>();
         StaticCodecGenerator.Result r = StaticCodecGenerator.generate(mapper,
                 types, (type, reason) -> skipped.put(type, reason.lines().findFirst().orElse("")));
-        List<String> beans = Prebake.beans(r.classNames());
+        List<String> beans = List.copyOf(r.classNames().values());
         assertEquals(2, beans.stream().filter(GOOD::equals).count(), "Good: " + beans);
         return beans;
     }

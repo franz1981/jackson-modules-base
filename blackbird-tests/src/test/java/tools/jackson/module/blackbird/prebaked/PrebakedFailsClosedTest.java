@@ -131,8 +131,8 @@ public class PrebakedFailsClosedTest
     }
 
     private static String writerOfA(StaticCodecGenerator.Result r) {
-        return r.classNames().stream().filter(name -> name.contains(".BBWriter_")
-                && Prebake.beans(List.of(name)).get(0).equals(A.class.getName()))
+        return r.classNames().keySet().stream().filter(name -> name.contains(".BBWriter_")
+                && r.classNames().get(name).equals(A.class.getName()))
                 .findFirst().orElseThrow(() -> new AssertionError(r.classNames()));
     }
 
