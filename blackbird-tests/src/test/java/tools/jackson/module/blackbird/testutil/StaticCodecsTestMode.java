@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import tools.jackson.module.blackbird.BlackbirdModule;
+import tools.jackson.module.blackbird.codegen.ClassFileEmitters;
 import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.deser.BBDeserializerModifier;
 import tools.jackson.module.blackbird.ser.BBSerializerModifier;
@@ -95,7 +96,7 @@ public final class StaticCodecsTestMode implements StaticCodecs, java.io.Seriali
         Map<String, Entry> plans = _byBean.get(beanClass);
         Entry entry = plans.get(plan.className());
         if (entry == null) {
-            byte[] bytes = plan.emitClass();
+            byte[] bytes = ClassFileEmitters.emit(plan);
             if (bytes == null) {
                 return null;
             }
@@ -109,7 +110,7 @@ public final class StaticCodecsTestMode implements StaticCodecs, java.io.Seriali
                     + plan.className() + ":\n  " + entry.key() + "\n  " + plan.key());
         } else {
             // Plan-key completeness: an equal key must emit the same bytes.
-            byte[] again = plan.emitClass();
+            byte[] again = ClassFileEmitters.emit(plan);
             if (!java.util.Arrays.equals(entry.bytes(), again)) {
                 throw new IllegalStateException("plan key incomplete: two plans with the key of "
                         + plan.className() + " emit different bytes:\n  " + plan.key());

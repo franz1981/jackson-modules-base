@@ -67,6 +67,17 @@ public final class ClassFileEmitters
         return invoke(WRITER, plan);
     }
 
+    // The class of a STATIC plan, or null over MAX_METHOD_BYTES. Only
+    // StaticCodecGenerator and tests call it: no run-time path reaches it.
+    public static byte[] emit(StaticCodecs.Plan plan) {
+        byte[] bytes = (plan.emitted() instanceof ReaderCodegen.Plan reader)
+                ? emit(reader) : emit((WriterCodegen.Plan) plan.emitted());
+        if (bytes != null) {
+            CodegenDump.dump(plan.className(), bytes);
+        }
+        return bytes;
+    }
+
     // The class WriterCodegen.HELPERS_CLASS, never over MAX_METHOD_BYTES.
     static byte[] emitWriteHelpers() {
         return invoke(WRITE_HELPERS);

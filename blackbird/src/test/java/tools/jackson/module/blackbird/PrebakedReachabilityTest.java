@@ -51,9 +51,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A module from {@link BlackbirdModule#withPrebakedCodecs()} reaches none of
- * the code that generates or defines classes, so that a native image of an
- * application that registers only such a module includes neither that code
- * nor the ClassFile API, and the JVM loads no ClassFile API class for it.
+ * the code that generates or defines classes, by the analysis below (a
+ * native image's own analysis is not run here), and on the JVM loads no
+ * ClassFile API class that plain Jackson does not.
  */
 public class PrebakedReachabilityTest
 {
@@ -94,6 +94,18 @@ public class PrebakedReachabilityTest
         String all = String.join("\n", rta.violations);
         assertTrue(all.contains("defineHiddenClassWithClassData"), all);
         assertTrue(all.contains("ClassFileEmitters"), all);
+    }
+
+    // From the generator, it finds the build-time loader's definition: a
+    // call whose owner is a ClassLoader subclass.
+    @Test
+    public void generatorReachesClassDefinition() throws Exception {
+        Rta rta = new Rta(blackbirdClasses());
+        rta.reachStatic(BB + "StaticCodecGenerator", "generate", "(Ltools/jackson/databind/ObjectMapper;"
+                + "Ljava/util/Collection;Ljava/util/function/BiConsumer;)L" + BB + "StaticCodecGenerator$Result;");
+        rta.run();
+        String all = String.join("\n", rta.violations);
+        assertTrue(all.contains("call " + BB + "StaticCodecGenerator$CodecLoader.defineClass"), all);
     }
 
     /**
@@ -308,6 +320,16 @@ public class PrebakedReachabilityTest
             return false;
         }
 
+        // ClassLoader or a subclass: a call through a subclass names it as owner.
+        boolean isClassLoader(String owner) {
+            try {
+                return ClassLoader.class.isAssignableFrom(
+                        Class.forName(owner.replace('/', '.'), false, getClass().getClassLoader()));
+            } catch (ClassNotFoundException e) {
+                return false;
+            }
+        }
+
         void reach(MRef m, MRef from) {
             if (!classes.containsKey(m.owner)) {
                 return;
@@ -477,7 +499,7 @@ public class PrebakedReachabilityTest
                         reference(owner, m, "call " + owner + "." + name);
                         if ((owner.equals("java/lang/invoke/MethodHandles$Lookup")
                                 && (name.startsWith("defineHiddenClass") || name.equals("defineClass")))
-                                || (owner.equals("java/lang/ClassLoader") && name.startsWith("defineClass"))) {
+                                || (name.startsWith("defineClass") && isClassLoader(owner))) {
                             violations.add("call " + owner + "." + name + " in " + m + "\n" + path(m));
                         }
                         MRef target = new MRef(owner, name, i.type().stringValue());

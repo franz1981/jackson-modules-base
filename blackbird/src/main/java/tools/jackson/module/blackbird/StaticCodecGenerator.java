@@ -246,7 +246,7 @@ public final class StaticCodecGenerator
                 if (plan.beanClass().isHidden()) {
                     // Its name differs from one JVM to the next.
                     why = "hidden class";
-                } else if ((bytes = plan.emitClass()) == null) {
+                } else if ((bytes = ClassFileEmitters.emit(plan)) == null) {
                     why = "a method over the size limit";
                 } else if (plan.instantiate(new CodecLoader(plan.beanClass().getClassLoader())
                         .define(plan.className(), bytes)) == null) {

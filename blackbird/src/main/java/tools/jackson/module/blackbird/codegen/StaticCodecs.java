@@ -141,17 +141,6 @@ public interface StaticCodecs
             Object emitted, CodecArguments args, Class<?> base,
             Collection<Class<?>> linked)
     {
-        /** The class bytes, or null when a method would be over the size limit. */
-        public byte[] emitClass() {
-            byte[] bytes = (emitted instanceof ReaderCodegen.Plan reader)
-                    ? ClassFileEmitters.emit(reader)
-                    : ClassFileEmitters.emit((WriterCodegen.Plan) emitted);
-            if (bytes != null) {
-                CodegenDump.dump(className, bytes);
-            }
-            return bytes;
-        }
-
         /**
          * A new codec of the given class, or null when it does not extend the
          * expected base or its class loader resolves a linked class to
