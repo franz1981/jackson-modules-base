@@ -21,6 +21,8 @@ import tools.jackson.databind.ser.BeanPropertyWriter;
 import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.module.blackbird.BlackbirdModule;
 import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
+import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
+import tools.jackson.module.blackbird.StaticCodecGenerator;
 import tools.jackson.module.blackbird.testutil.Prebake;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -138,17 +140,22 @@ public class PrebakedViewsTest
     }
 
     // Which properties declare views is in the key: built with the view on a,
-    // run with it on b, the writer is not the built one.
+    // run with it on b, the writer built is not found.
     @Test
     public void viewedPropertiesAreInTheKey() throws Exception {
-        Prebake.write(dir, JsonMapper.builder().addMixIn(TwoInts.class, InternalA.class).build(),
+        StaticCodecGenerator.Result r = Prebake.write(dir,
+                JsonMapper.builder().addMixIn(TwoInts.class, InternalA.class).build(),
                 List.of(TwoInts.class));
+        assertTrue(r.classNames().keySet().stream().anyMatch(n -> n.contains(".BBWriter_")),
+                r.classNames().toString());
         try (URLClassLoader owner = Prebake.owner(dir)) {
             Class<?> twoInts = Prebake.in(owner, TwoInts.class);
             Object value = twoInts.getConstructor().newInstance();
             JsonMapper.Builder b = JsonMapper.builder().addMixIn(twoInts, InternalB.class);
-            assertEquals(writeAsPublic(b.build(), value),
-                    writeAsPublic(b.addModule(BlackbirdModule.withPrebakedCodecs()).build(), value));
+            BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
+            assertEquals(writeAsPublic(b.build(), value), writeAsPublic(b.addModule(module).build(), value));
+            assertEquals(List.of(new Lookup(TwoInts.class.getName(), Direction.SERIALIZER, false)),
+                    module.prebakedCodecs().lookups());
         }
     }
 }

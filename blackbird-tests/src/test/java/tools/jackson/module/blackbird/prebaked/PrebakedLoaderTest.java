@@ -227,7 +227,7 @@ public class PrebakedLoaderTest
             BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             assertEquals(attempt(use.apply(JsonMapper.builder().build(), bean)),
                     attempt(use.apply(JsonMapper.builder().addModule(module).build(), bean)));
-            assertTrue(found(module, codecBean), module.prebakedCodecs().lookups().toString());
+            assertTrue(lookups(module, codecBean).stream().allMatch(Lookup::found));
         }
         copy(copy);
         try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
@@ -238,14 +238,17 @@ public class PrebakedLoaderTest
             String expected = attempt(use.apply(JsonMapper.builder().build(), bean));
             assertEquals(expected, attempt(use.apply(bb, bean)));
             assertEquals(expected, attempt(use.apply(bb, bean)));
-            assertFalse(found(module, codecBean), module.prebakedCodecs().lookups().toString());
+            assertTrue(lookups(module, codecBean).stream().noneMatch(Lookup::found));
         }
     }
 
-    private static boolean found(BlackbirdModule module, Class<?> bean) {
-        return module.prebakedCodecs().lookups().stream()
-                .filter(l -> l.beanClassName().equals(bean.getName()))
-                .map(Lookup::found).reduce((a, b) -> a && b).orElseThrow();
+    // The lookups of the bean, one per direction used; each direction is
+    // asserted on its own.
+    private static List<Lookup> lookups(BlackbirdModule module, Class<?> bean) {
+        List<Lookup> lookups = module.prebakedCodecs().lookups().stream()
+                .filter(l -> l.beanClassName().equals(bean.getName())).toList();
+        assertFalse(lookups.isEmpty(), module.prebakedCodecs().lookups().toString());
+        return lookups;
     }
 
     // Writes and reads a Bean of beans; as plain Jackson does, and the lookups.

@@ -3,6 +3,8 @@ package tools.jackson.module.blackbird.prebaked;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,6 +12,8 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.module.blackbird.BlackbirdModule;
+import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
+import tools.jackson.module.blackbird.StaticCodecGenerator;
 import tools.jackson.module.blackbird.testutil.Prebake;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -50,7 +54,7 @@ public class PrebakedInaccessibleTypesTest
     @Test
     public void sameOutputAsPlain() throws Exception {
         List<Class<?>> types = List.of(BySetter.class, ByField.class, ByCtor.class);
-        Prebake.write(dir, JsonMapper.builder().build(), types);
+        StaticCodecGenerator.Result r = Prebake.write(dir, JsonMapper.builder().build(), types);
         try (URLClassLoader owner = Prebake.owner(dir)) {
             BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             ObjectMapper plain = JsonMapper.builder().build();
@@ -62,6 +66,17 @@ public class PrebakedInaccessibleTypesTest
                 assertEquals(attempt(() -> plain.writeValueAsString(plain.readValue(doc, type))),
                         attempt(() -> bb.writeValueAsString(bb.readValue(doc, type))),
                         type.getSimpleName());
+            }
+            // Every codec generated is found, and the three writers are.
+            Set<String> generated = new TreeSet<>();
+            r.classNames().forEach((codec, bean) -> generated.add(bean
+                    + (codec.contains(".BBWriter_") ? " SERIALIZER" : " DESERIALIZER")));
+            Set<String> found = new TreeSet<>();
+            module.prebakedCodecs().lookups().stream().filter(Lookup::found)
+                    .forEach(l -> found.add(l.beanClassName() + " " + l.direction()));
+            assertEquals(generated, found);
+            for (Class<?> bean : types) {
+                assertTrue(found.contains(bean.getName() + " SERIALIZER"), found.toString());
             }
         }
     }

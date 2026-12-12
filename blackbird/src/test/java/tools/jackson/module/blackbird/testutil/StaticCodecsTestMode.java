@@ -121,7 +121,13 @@ public final class StaticCodecsTestMode implements StaticCodecs, java.io.Seriali
     // identity check of the shipped path covers.
     static void checkNamed(Plan plan, byte[] bytes) {
         Set<String> covered = new HashSet<>(List.of(plan.className()));
-        plan.linked().forEach(c -> covered.add(c.getName()));
+        // An array class by its element class, as the identity check resolves it.
+        for (Class<?> c : plan.linked()) {
+            while (c.isArray()) {
+                c = c.getComponentType();
+            }
+            covered.add(c.getName());
+        }
         ClassModel model = ClassFile.of().parse(bytes);
         List<String> descriptors = new ArrayList<>();
         for (PoolEntry e : model.constantPool()) {

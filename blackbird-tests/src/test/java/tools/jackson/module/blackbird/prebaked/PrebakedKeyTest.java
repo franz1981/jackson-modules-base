@@ -143,6 +143,7 @@ public class PrebakedKeyTest
         StaticCodecGenerator.Result r1 = generate(intRecord("a,b", "c"));
         StaticCodecGenerator.Result r2 = generate(intRecord("a", "b,c"));
         assertEquals(2, r1.files().size(), r1.files().keySet().toString());
+        assertEquals(2, r2.files().size(), r2.files().keySet().toString());
         for (Map.Entry<String, byte[]> f : r1.files().entrySet()) {
             byte[] other = r2.files().get(f.getKey());
             assertTrue(other == null || Arrays.equals(f.getValue(), other),
@@ -281,12 +282,14 @@ public class PrebakedKeyTest
     }
 
     // A digest of the members of Blackbird's internal classes that a codec
-    // class (in another package) can link, as the JVM resolves them.
+    // class (in another package) can link, as the JVM resolves them: those
+    // of StaticCodecs.NAMED, the classes the identity check covers.
     static String internalApi() throws Exception {
         TreeSet<String> lines = new TreeSet<>();
-        for (String name : List.of("CodecArguments", "GeneratedBuilderBase", "GeneratedReaderBase",
-                "GeneratedWriterBase", "WriteHelpers")) {
-            Class<?> c = Class.forName("tools.jackson.module.blackbird.internal." + name);
+        for (Class<?> c : StaticCodecs.NAMED) {
+            if (!c.getPackageName().equals("tools.jackson.module.blackbird.internal")) {
+                continue;
+            }
             lines.add(c.getName() + " extends " + c.getSuperclass().getName());
             for (Field f : c.getDeclaredFields()) {
                 member(lines, c, f.getModifiers(), f.getName(), f.getType().descriptorString());

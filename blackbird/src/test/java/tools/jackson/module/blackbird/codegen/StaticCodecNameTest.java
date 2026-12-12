@@ -59,12 +59,12 @@ public class StaticCodecNameTest
         assertThrows(IllegalStateException.class, () -> Descs.of(StaticCodecNameTest.class));
     }
 
-    // The inputs of the emitters, by record component. Each is in the plan key
-    // (ReaderCodegen.provide, WriterCodegen.provide), is data rather than
-    // bytes, or follows from those. A new component fails here: key it there,
-    // then list it here.
+    // The inputs of the emitters, by record component: a new component fails
+    // here, to be put in the plan key (ReaderCodegen.provide,
+    // WriterCodegen.provide) unless it is data rather than bytes, then listed
+    // here. Whether the key holds each listed input is not checked here.
     @Test
-    public void keyCoversEveryEmitterInput() {
+    public void newEmitterInputFailsHere() {
         assertComponents(ReaderCodegen.Plan.class, "className", "props", "stockName", "childName",
                 "handleName", "mode", "injectables", "views", "matchArms", "localNames",
                 "inputNames", "staticForm");
@@ -90,7 +90,7 @@ public class StaticCodecNameTest
     // ones take staticForm.viewed), reflection, or reads of the objects that
     // other components hold.
     @Test
-    public void emittersReadNothingThroughStock() throws IOException {
+    public void emitterClassesNameNoStockAccessor() throws IOException {
         Set<String> props = Set.of(ReaderCodegen.GenProp.class.getName().replace('.', '/'),
                 WriterCodegen.GenWProp.class.getName().replace('.', '/'));
         Set<String> refs = new TreeSet<>();

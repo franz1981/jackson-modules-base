@@ -1,7 +1,9 @@
 package tools.jackson.module.blackbird;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.CodeElement;
@@ -37,6 +39,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -94,14 +97,24 @@ public class PrebakedReachabilityTest
     }
 
     /**
-     * On the JVM, a mapper with a prebaked module (every lookup a miss, as
-     * no codec was generated) and the module's lookup record load no
-     * ClassFile API class that the same mapper without Blackbird does not.
+     * On the JVM, a mapper with a prebaked module that finds the codecs of
+     * Bean (generated here, on the child's class path) and the module's
+     * lookup record load no ClassFile API class that the same mapper without
+     * Blackbird does not.
      */
     @Test
-    public void prebakedModuleLoadsNoClassFileApiClass() throws Exception {
-        Set<String> plain = classFileApiLoads("plain");
-        Set<String> prebaked = classFileApiLoads("prebaked");
+    public void prebakedModuleLoadsNoClassFileApiClass(@TempDir Path codecs) throws Exception {
+        StaticCodecGenerator.generate(JsonMapper.builder().build(), List.of(Bean.class),
+                (t, why) -> fail(t + ": " + why)).files().forEach((name, bytes) -> {
+                    try {
+                        Files.createDirectories(codecs.resolve(name).getParent());
+                        Files.write(codecs.resolve(name), bytes);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+        Set<String> plain = classFileApiLoads("plain", codecs);
+        Set<String> prebaked = classFileApiLoads("prebaked", codecs);
         prebaked.removeAll(plain);
         assertEquals(Set.of(), prebaked);
     }
@@ -132,10 +145,10 @@ public class PrebakedReachabilityTest
         }
     }
 
-    private static Set<String> classFileApiLoads(String mode) throws Exception {
+    private static Set<String> classFileApiLoads(String mode, Path codecs) throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        String path = Stream.of(BlackbirdModule.class, Child.class, ObjectMapper.class,
-                        JsonParser.class, JsonProperty.class)
+        String path = codecs + File.pathSeparator + Stream.of(BlackbirdModule.class, Child.class,
+                        ObjectMapper.class, JsonParser.class, JsonProperty.class)
                 .map(PrebakedReachabilityTest::codeSource)
                 .collect(Collectors.joining(File.pathSeparator));
         Process p = new ProcessBuilder(java.toString(), "-Xlog:class+load=info:stdout",
@@ -146,6 +159,8 @@ public class PrebakedReachabilityTest
             out = new String(in.readAllBytes()).lines().toList();
         }
         assertEquals(0, p.waitFor(), String.join("\n", out));
+        assertEquals(mode.equals("prebaked"), out.contains("Blackbird prebaked codecs: 2 found,"
+                + " 0 not found (distinct bean class and direction lookups)"), String.join("\n", out));
         Set<String> loaded = new TreeSet<>();
         for (String line : out) {
             int at = line.indexOf("[class,load] ");
