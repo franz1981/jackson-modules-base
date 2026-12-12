@@ -8,6 +8,7 @@ import java.util.*;
 
 import tools.jackson.databind.*;
 import tools.jackson.databind.deser.*;
+import tools.jackson.databind.deser.impl.MethodProperty;
 import tools.jackson.databind.deser.std.StdValueInstantiator;
 import tools.jackson.databind.introspect.*;
 import tools.jackson.databind.util.ClassUtil;
@@ -107,6 +108,9 @@ public class ABDeserializerModifier extends ValueDeserializerModifier
         // Ok, then, find any properties for which we could generate accessors
         while (propIterator.hasNext()) {
             SettableBeanProperty prop = propIterator.next();
+            if (prop instanceof MethodProperty mp && mp.hasValueSetter()) {
+                continue;
+            }
             AnnotatedMember member = prop.getMember();
             Member jdkMember = member.getMember();
 
@@ -127,7 +131,7 @@ public class ABDeserializerModifier extends ValueDeserializerModifier
                 }
             }
 
-            Member reflectMember = prop.getMember().getMember();
+            Member reflectMember = jdkMember;
             if (reflectMember instanceof Method) { // simple setter methods
                 Class<?> type = ((AnnotatedMethod) member).getRawParameterType(0);
                 if (type.isPrimitive()) {
@@ -142,7 +146,9 @@ public class ABDeserializerModifier extends ValueDeserializerModifier
                     if (type == String.class) {
                         newProps.add(collector.addStringSetter(prop));
                     } else { // any other Object types; we can at least call accessor
-                        newProps.add(collector.addObjectSetter(prop));
+                        if (prop instanceof MethodProperty && ((Method) reflectMember).getReturnType() == void.class) {
+                            newProps.add(collector.addObjectSetter(prop));
+                        }
                     }
                 }
             } else if (reflectMember instanceof Field) { // regular fields
@@ -165,7 +171,9 @@ public class ABDeserializerModifier extends ValueDeserializerModifier
                     if (type == String.class) {
                         newProps.add(collector.addStringField(prop));
                     } else { // any other Object types; we can at least call accessor
-                        newProps.add(collector.addObjectField(prop));
+                        if (prop instanceof MethodProperty) {
+                            newProps.add(collector.addObjectField(prop));
+                        }
                     }
                 } 
             }

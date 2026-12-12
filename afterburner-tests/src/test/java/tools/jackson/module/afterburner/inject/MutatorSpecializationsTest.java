@@ -1,8 +1,14 @@
 package tools.jackson.module.afterburner.inject;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+
 import tools.jackson.databind.deser.SettableBeanProperty;
+import tools.jackson.databind.deser.impl.MethodProperty;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -103,6 +109,33 @@ public class MutatorSpecializationsTest extends AfterburnerInjectionTestBase
         StringSetterBean b = h.mapper.readValue("{\"value\":\"hi\"}", StringSetterBean.class);
         assertEquals("hi", b.getValue());
         assertAllPropsOptimized(StringSetterBean.class);
+    }
+
+    public static class References {
+        @JsonSetter(nulls = Nulls.SKIP)
+        public List<String> field = List.of("initial");
+
+        private List<String> value;
+        int calls;
+
+        public void setValue(List<String> value) {
+            calls++;
+            this.value = value;
+        }
+    }
+
+    @Test
+    public void jacksonDecodesAndAfterburnerAssignsReferenceProperties() {
+        References bean = h.mapper.readValue("""
+                {"field":["updated"],"field":null,"value":["set"]}""", References.class);
+        assertEquals(List.of("updated"), bean.field);
+        assertEquals(List.of("set"), bean.value);
+        assertEquals(1, bean.calls);
+        SettableBeanProperty[] properties = propsOf(h.deserFor(References.class));
+        assertEquals(2, properties.length);
+        for (SettableBeanProperty prop : properties) {
+            assertTrue(assertInstanceOf(MethodProperty.class, prop).hasValueSetter(), prop.getName());
+        }
     }
 
     private void assertAllPropsOptimized(Class<?> cls) {

@@ -67,40 +67,6 @@ abstract class OptimizedSettableBeanProperty<T extends OptimizedSettableBeanProp
 
     public abstract SettableBeanProperty withMutator(BeanPropertyMutator mut);
 
-    /*
-    /********************************************************************** 
-    /* Deserialization, regular
-    /********************************************************************** 
-     */
-
-    @Override
-    public abstract void deserializeAndSet(JsonParser p, DeserializationContext ctxt,
-            Object arg2) throws JacksonException;
-
-    @Override
-    public abstract void set(DeserializationContext ctxt, Object bean, Object value);
-
-    /*
-    /********************************************************************** 
-    /* Deserialization, builders
-    /********************************************************************** 
-     */
-
-    /* !!! 19-Feb-2012, tatu:
-     * 
-     * We do not yet generate code for these methods: it would not be hugely
-     * difficult to add them, but let's first see if anyone needs them...
-     * (it is non-trivial, adds code etc, so not without cost).
-     * 
-     * That is: we'll use Reflection fallback for Builder-based deserialization,
-     * so it will not be significantly faster.
-     */
-
-    @Override
-    public abstract Object deserializeSetAndReturn(JsonParser p,
-            DeserializationContext ctxt, Object instance) throws JacksonException;
-
-
     @Override
     public Object setAndReturn(DeserializationContext ctxt, Object instance, Object value) {
         return delegate.setAndReturn(ctxt, instance, value);

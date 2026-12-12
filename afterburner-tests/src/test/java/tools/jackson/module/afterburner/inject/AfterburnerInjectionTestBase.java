@@ -14,6 +14,7 @@ import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.deser.SettableBeanProperty;
 import tools.jackson.databind.deser.ValueDeserializerModifier;
 import tools.jackson.databind.deser.bean.BeanDeserializer;
+import tools.jackson.databind.deser.impl.MethodProperty;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.BeanPropertyWriter;
@@ -142,9 +143,10 @@ abstract class AfterburnerInjectionTestBase
                 + origClass.getName() + " (walked up full class chain) — " + hint);
     }
 
-    /** True if `prop`'s class chain contains Afterburner's OptimizedSettableBeanProperty. */
+    /** Recognizes both a bound reference setter and Afterburner's scalar properties. */
     protected static boolean isOptimizedProperty(SettableBeanProperty prop) {
-        return afterburnerClassChainIncludes(prop.getClass(), "OptimizedSettableBeanProperty");
+        return (prop instanceof MethodProperty mp && mp.hasValueSetter())
+                || afterburnerClassChainIncludes(prop.getClass(), "OptimizedSettableBeanProperty");
     }
 
     /** True if `writer`'s class chain contains Afterburner's OptimizedBeanPropertyWriter. */

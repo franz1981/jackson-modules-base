@@ -18,11 +18,18 @@ import com.fasterxml.jackson.annotation.ObjectIdGenerators;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.core.JsonParser;
+import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.BeanProperty;
+import tools.jackson.databind.DeserializationConfig;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.InjectableValues;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyName;
 import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.deser.BeanDeserializerBuilder;
+import tools.jackson.databind.deser.ValueDeserializerModifier;
+import tools.jackson.databind.deser.impl.MethodProperty;
+import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.deser.std.StdDeserializer;
 import tools.jackson.module.blackbird.BlackbirdTestBase;
@@ -39,6 +46,39 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class BBCodecDemotionTest extends BlackbirdTestBase
 {
+    public static class BoundBean {
+        public String name;
+        public int count;
+    }
+
+    @Test
+    public void generatedReaderRespectsAnotherModulesBoundSetter() {
+        AtomicInteger calls = new AtomicInteger();
+        SimpleModule binding = new SimpleModule().setDeserializerModifier(new ValueDeserializerModifier() {
+            @Override
+            public BeanDeserializerBuilder updateBuilder(DeserializationConfig config,
+                    BeanDescription.Supplier desc, BeanDeserializerBuilder builder) {
+                if (desc.getBeanClass() == BoundBean.class) {
+                    MethodProperty name = (MethodProperty) builder.findProperty(PropertyName.construct("name"));
+                    builder.addOrReplaceProperty(name.withValueSetter((ctxt, bean, value) -> {
+                        assertNotNull(ctxt.getParser());
+                        calls.incrementAndGet();
+                        ((BoundBean) bean).name = (String) value;
+                        return true;
+                    }), true);
+                }
+                return builder;
+            }
+        });
+        ObjectMapper mapper = blackbirdMapperBuilder().addModule(binding).build();
+        assertGeneratedReader(mapper, BoundBean.class);
+        BoundBean bean = mapper.readValue("""
+                {"name":"some text","count":42}""", BoundBean.class);
+        assertEquals("some text", bean.name);
+        assertEquals(42, bean.count);
+        assertEquals(1, calls.get());
+    }
+
     @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class)
     public static class IdBean {
         public int value;

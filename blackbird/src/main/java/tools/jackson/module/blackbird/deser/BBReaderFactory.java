@@ -441,8 +441,13 @@ final class BBReaderFactory
     // updateBuilder) do their work in deserializeAndSet, so they keep it.
     // A value type deserializer (polymorphic values, default typing) is
     // applied only by the stock property.
+    // A module may also bind the assignment on the stock MethodProperty itself.
+    private static boolean canGenerateStore(SettableBeanProperty prop) {
+        return prop instanceof MethodProperty mp && !mp.hasValueSetter() && !prop.hasValueTypeDeserializer();
+    }
+
     private static GenProp classify(SettableBeanProperty prop) {
-        if (prop.getClass() != MethodProperty.class || prop.getValueTypeDeserializer() != null) {
+        if (!canGenerateStore(prop)) {
             return stock(prop);
         }
         Class<?> raw = prop.getType().getRawClass();
@@ -457,7 +462,7 @@ final class BBReaderFactory
     // normalized handle keeps the fluent return as the new builder, which
     // is what stock deserializeSetAndReturn does with a non-null result).
     private static GenProp classifyBuilder(SettableBeanProperty prop, Class<?> builderClass) {
-        if (prop.getClass() != MethodProperty.class || prop.getValueTypeDeserializer() != null) {
+        if (!canGenerateStore(prop)) {
             return stock(prop);
         }
         Class<?> raw = prop.getType().getRawClass();
