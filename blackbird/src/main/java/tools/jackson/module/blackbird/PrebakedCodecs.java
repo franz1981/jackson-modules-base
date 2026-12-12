@@ -45,17 +45,13 @@ public final class PrebakedCodecs
         };
     }
 
-    // The shipped codecs, through codecLoader or else the bean class's own
-    // loader (Blackbird's for the bootstrap loader), never a loader of the
-    // calling thread. Any failure but the JVM's own is a miss.
+    // The shipped codecs, through codecLoader or else the loader of the
+    // bean's lookupClass. Any failure but the JVM's own is a miss.
     static StaticCodecs shipped(ClassLoader codecLoader) {
         return plan -> {
             try {
                 ClassLoader loader = (codecLoader != null) ? codecLoader
-                        : plan.beanClass().getClassLoader();
-                if (loader == null) {
-                    loader = PrebakedCodecs.class.getClassLoader();
-                }
+                        : lookupClass(plan.beanClass()).getClassLoader();
                 exportInternal(loader);
                 return plan.instantiate(Class.forName(plan.className(), false, loader));
             } catch (VirtualMachineError e) {
@@ -66,6 +62,15 @@ public final class PrebakedCodecs
                 return null;
             }
         };
+    }
+
+    // The class through whose loader withPrebakedCodecs() loads the codecs
+    // of a bean class: that class, or this one for a class of the JDK
+    // (bootstrap or platform loader), beside which no codec can be.
+    static Class<?> lookupClass(Class<?> beanClass) {
+        ClassLoader loader = beanClass.getClassLoader();
+        return (loader == null || loader == ClassLoader.getPlatformClassLoader())
+                ? PrebakedCodecs.class : beanClass;
     }
 
     // On the module path, a codec class (in the unnamed module of its loader)

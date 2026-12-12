@@ -79,10 +79,10 @@ public class BlackbirdModule extends JacksonModule
      * A module that defines no class at run time: each bean uses the codec
      * class that {@link StaticCodecGenerator} generated for its plan, loaded
      * through the bean class's own class loader (Blackbird's for a class of
-     * the bootstrap loader), and otherwise the stock (de)serializer. Nothing
-     * is read from the calling thread, and the module keeps no class loader.
-     * Module discovery, before or after it, adds a module that installs
-     * nothing next to it.
+     * the bootstrap or platform loader), and otherwise the stock
+     * (de)serializer. Nothing is read from the calling thread, and the module
+     * keeps no class loader. Module discovery, before or after it, adds a
+     * module that installs nothing next to it.
      *<p>
      * It needs a single Blackbird among the application's class loaders. With
      * another copy, a run-time module of that copy (from module discovery, say)
