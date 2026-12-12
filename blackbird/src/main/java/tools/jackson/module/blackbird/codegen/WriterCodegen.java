@@ -46,13 +46,7 @@ public final class WriterCodegen
     // STATIC, any bean serializer).
     public record GenWProp(WKind kind, PropertyWriter stock,
             SerializableString name, BeanSerializerBase child, MethodHandle handle,
-            Link link)
-    {
-        public GenWProp(WKind kind, PropertyWriter stock, SerializableString name,
-                BeanSerializerBase child, MethodHandle handle) {
-            this(kind, stock, name, child, handle, null);
-        }
-    }
+            Link link) {}
 
     /**
      * Everything the bytecode emitter needs; the String arrays hold the

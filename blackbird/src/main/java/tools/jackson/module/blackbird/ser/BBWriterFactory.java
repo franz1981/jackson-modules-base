@@ -129,7 +129,7 @@ final class BBWriterFactory
         List<GenWProp> props = new ArrayList<>();
         for (Iterator<PropertyWriter> it = delegate.properties(); it.hasNext(); ) {
             PropertyWriter writer = it.next();
-            props.add(staticCodecs.linksStatically() ? classifyStatic(writer, beanClass) : classify(writer));
+            props.add(classify(writer, staticCodecs.linksStatically() ? beanClass : null));
         }
         if (props.isEmpty()) {
             return gate("no props");
@@ -221,7 +221,9 @@ final class BBWriterFactory
     // an applied view, suppression of nulls or values, and, for values that
     // can be null, a null serializer other than the default one (the arm
     // writes JSON null itself).
-    private static GenWProp classify(PropertyWriter writer) {
+    // beanClass: STATIC linkage, which links the member (StaticLinkage)
+    // instead of unreflecting it; null for a writer generated at run time.
+    private static GenWProp classify(PropertyWriter writer, Class<?> beanClass) {
         if (writer.getClass() != BeanPropertyWriter.class) {
             return stock(writer);
         }
@@ -232,86 +234,53 @@ final class BBWriterFactory
             return stock(writer);
         }
         Class<?> raw;
-        MethodHandle handle;
+        MethodHandle handle = null;
+        Link link = null;
         try {
             if (bpw.getMember() instanceof AnnotatedMethod am
                     && am.getAnnotated() != null
                     && am.getAnnotated().getParameterCount() == 0) {
                 Method getter = am.getAnnotated();
                 raw = getter.getReturnType();
-                handle = MemberHandles.getter(getter);
+                if (beanClass == null) {
+                    handle = MemberHandles.getter(getter);
+                } else {
+                    link = StaticLinkage.getter(getter, beanClass);
+                }
             } else if (bpw.getMember() instanceof AnnotatedField af
                     && af.getAnnotated() != null
                     && !Modifier.isStatic(af.getAnnotated().getModifiers())) {
                 Field field = af.getAnnotated();
                 raw = field.getType();
-                handle = MemberHandles.fieldGetter(field);
+                if (beanClass == null) {
+                    handle = MemberHandles.fieldGetter(field);
+                } else {
+                    link = StaticLinkage.fieldGet(field, beanClass);
+                }
             } else {
                 return stock(writer);
             }
         } catch (IllegalAccessException | RuntimeException e) {
             return stock(writer);
         }
-        if (!raw.isPrimitive() && (state.nullSerializer() == null
-                || state.nullSerializer().getClass() != NullSerializer.class)) {
+        if ((beanClass != null && link == null) || (!raw.isPrimitive()
+                && (state.nullSerializer() == null
+                        || state.nullSerializer().getClass() != NullSerializer.class))) {
             return stock(writer);
         }
         ValueSerializer<Object> valueSer = bpw.getSerializer();
-        if (valueSer instanceof GeneratedWriterBase child && !raw.isPrimitive()) {
-            return new GenWProp(WKind.CHILD, writer, bpw.getSerializedName(), child, handle);
+        // STATIC: any bean serializer (as in BBReaderFactory.withValueKind).
+        if (!raw.isPrimitive() && ((beanClass == null) ? valueSer instanceof GeneratedWriterBase
+                : valueSer instanceof BeanSerializerBase)) {
+            return new GenWProp(WKind.CHILD, writer, bpw.getSerializedName(),
+                    (BeanSerializerBase) valueSer, handle, link);
         }
         WKind kind = scalarKind(raw);
         if (kind == null || valueSer == null
                 || valueSer.getClass() != STOCK_SCALAR_SERS.get(kind)) {
             return stock(writer);
         }
-        return new GenWProp(kind, writer, bpw.getSerializedName(), null, handle);
-    }
-
-    // classify for STATIC linkage: the member must be linkable (StaticLinkage)
-    // instead of unreflectable.
-    private static GenWProp classifyStatic(PropertyWriter writer, Class<?> beanClass) {
-        if (writer.getClass() != BeanPropertyWriter.class) {
-            return stock(writer);
-        }
-        BeanPropertyWriter bpw = (BeanPropertyWriter) writer;
-        WriterProbe.State state = WriterProbe.stateOf(bpw);
-        if (bpw.willSuppressNulls() || state.suppressableValue() != null
-                || bpw.getTypeSerializer() != null || state.applyView() != null) {
-            return stock(writer);
-        }
-        Class<?> raw;
-        Link link;
-        if (bpw.getMember() instanceof AnnotatedMethod am
-                && am.getAnnotated() != null
-                && am.getAnnotated().getParameterCount() == 0) {
-            Method getter = am.getAnnotated();
-            link = StaticLinkage.getter(getter, beanClass);
-            raw = getter.getReturnType();
-        } else if (bpw.getMember() instanceof AnnotatedField af
-                && af.getAnnotated() != null
-                && !Modifier.isStatic(af.getAnnotated().getModifiers())) {
-            Field field = af.getAnnotated();
-            link = StaticLinkage.fieldGet(field, beanClass);
-            raw = field.getType();
-        } else {
-            return stock(writer);
-        }
-        if (link == null || (!raw.isPrimitive() && (state.nullSerializer() == null
-                || state.nullSerializer().getClass() != NullSerializer.class))) {
-            return stock(writer);
-        }
-        ValueSerializer<Object> valueSer = bpw.getSerializer();
-        // Any bean serializer (as in BBReaderFactory.withValueKind).
-        if (valueSer instanceof BeanSerializerBase child && !raw.isPrimitive()) {
-            return new GenWProp(WKind.CHILD, writer, bpw.getSerializedName(), child, null, link);
-        }
-        WKind kind = scalarKind(raw);
-        if (kind == null || valueSer == null
-                || valueSer.getClass() != STOCK_SCALAR_SERS.get(kind)) {
-            return stock(writer);
-        }
-        return new GenWProp(kind, writer, bpw.getSerializedName(), null, null, link);
+        return new GenWProp(kind, writer, bpw.getSerializedName(), null, handle, link);
     }
 
     // BeanPropertyWriter keeps these in protected fields with no accessor;
@@ -333,7 +302,7 @@ final class BBWriterFactory
 
     private static GenWProp stock(PropertyWriter writer) {
         CodegenDebug.log(() -> "writer prop stock: " + writer.getName());
-        return new GenWProp(WKind.STOCK, writer, null, null, null);
+        return new GenWProp(WKind.STOCK, writer, null, null, null, null);
     }
 
     private static WKind scalarKind(Class<?> raw) {
