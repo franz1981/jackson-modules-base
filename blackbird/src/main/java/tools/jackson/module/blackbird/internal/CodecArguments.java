@@ -29,4 +29,10 @@ public record CodecArguments(Object source, BeanPropertyMap beanProperties, Stri
     public Object data(int index) {
         return data[index];
     }
+
+    // A copy: nothing outside reads the array, and nothing may change it.
+    @Override
+    public Object[] data() {
+        return data.clone();
+    }
 }
