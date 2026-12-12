@@ -34,7 +34,7 @@ public final class StaticLinkage
 
     // Digest of the internal API that codec classes link, in every plan key: a
     // codec built against another API is not found. PrebakedKeyTest recomputes it.
-    static final String INTERNAL_API = "2e64197f00fb99d8";
+    static final String INTERNAL_API = "052a15da645a739e";
 
     // The start of every plan key. Codecs also call jackson-core and
     // jackson-databind: one built against other versions is not found.
