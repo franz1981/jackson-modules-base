@@ -73,7 +73,7 @@ public final class StaticCodecGenerator
         }
         Definer definer = new Definer();
         ObjectMapper copy = mapper.rebuild()
-                .addModule(new BlackbirdModule(definer)).build();
+                .addModule(new BlackbirdModule.PrebakedModule(definer)).build();
         for (Type type : types) {
             try {
                 JavaType javaType = copy.constructType(type);

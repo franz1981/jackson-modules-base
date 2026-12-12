@@ -94,7 +94,7 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs() {
-        return new BlackbirdModule(PrebakedCodecs.shipped(null));
+        return new PrebakedModule(PrebakedCodecs.shipped(null));
     }
 
     /**
@@ -109,13 +109,41 @@ public class BlackbirdModule extends JacksonModule
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs(ClassLoader codecLoader) {
-        return new BlackbirdModule(PrebakedCodecs.shipped(
+        return new PrebakedModule(PrebakedCodecs.shipped(
                 Objects.requireNonNull(codecLoader, "codecLoader")));
     }
 
-    // Read back as withPrebakedCodecs(), whichever form was written: a stream names no loader.
-    private Object writeReplace() {
-        return (_codecs != null) ? new Prebaked() : this;
+    // A module with prebaked codecs. Its own setupModule installs the STATIC
+    // modifiers only, so that no code reachable from it generates or defines
+    // a class (nor, in a native image, includes the code that does).
+    static final class PrebakedModule extends BlackbirdModule
+    {
+        private static final long serialVersionUID = 1L;
+
+        PrebakedModule(StaticCodecs codecs) {
+            super(codecs);
+        }
+
+        @Override
+        public void setupModule(SetupContext context) {
+            // Codecs are class files of Java 25; they need no emitter, also
+            // in a native image.
+            if (Runtime.version().feature() < 25) {
+                throw _cannotRegister(_requiresJava25(), null);
+            }
+            context.addDeserializerModifier(new BBDeserializerModifier(super._codecs));
+            context.addSerializerModifier(new BBSerializerModifier(super._codecs));
+        }
+
+        @Override
+        public String getModuleName() {
+            return BlackbirdModule.class.getSimpleName();
+        }
+
+        // Read back as withPrebakedCodecs(), whichever form was written: a stream names no loader.
+        private Object writeReplace() {
+            return new Prebaked();
+        }
     }
 
     private static final class Prebaked implements java.io.Serializable {
@@ -213,15 +241,8 @@ public class BlackbirdModule extends JacksonModule
     @Override
     public void setupModule(SetupContext context)
     {
-        // Prebaked codecs (class files of Java 25) need no emitter, also in a
-        // native image: the emitters and java.lang.classfile are not loaded.
-        if (_codecs != null && Runtime.version().feature() >= 25) {
-            context.addDeserializerModifier(new BBDeserializerModifier(_codecs));
-            context.addSerializerModifier(new BBSerializerModifier(_codecs));
-            return;
-        }
         // Next to a prebaked module (registered before or after), nothing.
-        if (_codecs == null && context.getOwner() instanceof MapperBuilder<?, ?> builder) {
+        if (context.getOwner() instanceof MapperBuilder<?, ?> builder) {
             boolean[] prebaked = { false };
             builder.withModules(m -> prebaked[0] |= (m instanceof BlackbirdModule b)
                     && b._codecs != null);
@@ -247,10 +268,7 @@ public class BlackbirdModule extends JacksonModule
                 }
                 return;
             }
-            throw new IllegalStateException("Cannot register BlackbirdModule: "
-                    + _unavailableReason() + ". Remove the registration on this runtime"
-                    + " (jackson-module-afterburner supports Java 17 and later).",
-                    ClassFileEmitters.initFailure());
+            throw _cannotRegister(_unavailableReason(), ClassFileEmitters.initFailure());
         }
         context.addDeserializerModifier(new BBDeserializerModifier());
         context.addSerializerModifier(new BBSerializerModifier());
@@ -265,10 +283,20 @@ public class BlackbirdModule extends JacksonModule
         }
         Runtime.Version version = Runtime.version();
         if (version.feature() < 25) {
-            return "it requires Java 25 or later, and this runtime is Java " + version;
+            return _requiresJava25();
         }
         return "its Java 25 classes (META-INF/versions/25 of the jar) are not visible on Java "
                 + version + "; the jar was probably repackaged without multi-release support";
+    }
+
+    private static String _requiresJava25() {
+        return "it requires Java 25 or later, and this runtime is Java " + Runtime.version();
+    }
+
+    private static IllegalStateException _cannotRegister(String reason, Throwable cause) {
+        return new IllegalStateException("Cannot register BlackbirdModule: " + reason
+                + ". Remove the registration on this runtime"
+                + " (jackson-module-afterburner supports Java 17 and later).", cause);
     }
 
     // Module discovery (with the id of new BlackbirdModule()) must not replace a prebaked one.
