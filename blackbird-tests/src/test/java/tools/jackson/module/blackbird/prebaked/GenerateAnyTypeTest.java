@@ -43,18 +43,20 @@ public class GenerateAnyTypeTest
 {
     private static final String GOOD = GenerateModels.Good.class.getName();
 
-    private static Map<Type, String> skipped;
+    // This test's reports, of every generation; a second reason for a type
+    // is appended.
+    private final Map<Type, String> skipped = new LinkedHashMap<>();
 
-    private static List<String> generate(Type... roots) {
+    private List<String> generate(Type... roots) {
         return generate(JsonMapper.builder().build(), roots);
     }
 
-    private static List<String> generate(ObjectMapper mapper, Type... roots) {
+    private List<String> generate(ObjectMapper mapper, Type... roots) {
         List<Type> types = new ArrayList<>(List.of(roots));
         types.add(GenerateModels.Good.class);
-        skipped = new LinkedHashMap<>();
-        StaticCodecGenerator.Result r = StaticCodecGenerator.generate(mapper,
-                types, (type, reason) -> skipped.put(type, reason.lines().findFirst().orElse("")));
+        StaticCodecGenerator.Result r = StaticCodecGenerator.generate(mapper, types,
+                (type, reason) -> skipped.merge(type, reason.lines().findFirst().orElse(""),
+                        (a, b) -> a + "; " + b));
         List<String> beans = List.copyOf(r.classNames().values());
         assertEquals(2, beans.stream().filter(GOOD::equals).count(), "Good: " + beans);
         return beans;
@@ -229,12 +231,15 @@ public class GenerateAnyTypeTest
     }
 
     // Types whose walk recurses without end: each costs only its own codecs.
-    // Growth in depth ends at the depth bound, before the count bound.
+    // Growth in depth ends at the depth bound, before the count bound. The
+    // deserializer of Grow overflows the stack in databind, as without
+    // Blackbird.
     @Test
     public void growingGenericTypes() {
         generate(GenerateModels.Grow.class);
         generate(GenerateModels.GrowGetterOnly.class);
-        assertEquals(Map.of(), skipped);
+        assertEquals(Map.of(GenerateModels.Grow.class, "failed: java.lang.StackOverflowError"),
+                skipped);
     }
 
     // A type whose walk grows in breadth: the walk stops after a count of
