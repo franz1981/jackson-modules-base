@@ -55,13 +55,6 @@ final class BBWriterFactory
             WKind.LONG, NumberSerializers.LongSerializer.class,
             WKind.BOOLEAN, BooleanSerializer.class);
 
-    // The arm kind each of them writes.
-    private static final Map<Class<?>, WKind> SCALAR_SER_KINDS = Map.of(
-            StringSerializer.class, WKind.STRING,
-            NumberSerializers.IntegerSerializer.class, WKind.INT,
-            NumberSerializers.LongSerializer.class, WKind.LONG,
-            BooleanSerializer.class, WKind.BOOLEAN);
-
     private BBWriterFactory() {}
 
     // CodegenFallbacks.FAIL_ON_ERROR, copied here so that the stack overflow
@@ -313,9 +306,7 @@ final class BBWriterFactory
         }
         WKind kind = scalarKind(raw);
         if (kind == null || valueSer == null
-                || SCALAR_SER_KINDS.get(valueSer.getClass()) != kind) {
-            // The scalar serializer must be the one for the member's type (a
-            // BooleanSerializer for an int writes false, an INT arm the number).
+                || valueSer.getClass() != STOCK_SCALAR_SERS.get(kind)) {
             return stock(writer);
         }
         return new GenWProp(kind, writer, bpw.getSerializedName(), null, null, link);

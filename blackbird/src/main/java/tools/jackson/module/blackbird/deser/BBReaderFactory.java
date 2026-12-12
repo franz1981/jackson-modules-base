@@ -70,13 +70,6 @@ final class BBReaderFactory
             Kind.LONG, NumberDeserializers.LongDeserializer.class,
             Kind.BOOLEAN, NumberDeserializers.BooleanDeserializer.class);
 
-    // The arm kind each of them reads.
-    private static final Map<Class<?>, Kind> SCALAR_DESER_KINDS = Map.of(
-            StringDeserializer.class, Kind.STRING,
-            NumberDeserializers.IntegerDeserializer.class, Kind.INT,
-            NumberDeserializers.LongDeserializer.class, Kind.LONG,
-            NumberDeserializers.BooleanDeserializer.class, Kind.BOOLEAN);
-
     private BBReaderFactory() {}
 
     /**
@@ -438,7 +431,7 @@ final class BBReaderFactory
                 kind = scalarKind(prop.getType().getRawClass());
                 if (kind == null || valueDeser == null
                         || valueDeser.getClass() != STOCK_SCALAR_DESERS.get(kind)
-                        || (staticCodecs.linksStatically() && !deserializerFits(kind, valueDeser,
+                        || (staticCodecs.linksStatically() && !deserializerFits(valueDeser,
                                 prop.getType().getRawClass()))) {
                     kind = Kind.STOCK;
                 }
@@ -579,7 +572,7 @@ final class BBReaderFactory
         Kind kind = scalarKind(raw);
         if (kind == null || valueDeser == null
                 || valueDeser.getClass() != STOCK_SCALAR_DESERS.get(kind)
-                || (link != null && !deserializerFits(kind, valueDeser, raw))) {
+                || (link != null && !deserializerFits(valueDeser, raw))) {
             return stock(prop);
         }
         return new GenProp(prop.getName(), kind, prop, raw, null, handle, link);
@@ -638,11 +631,11 @@ final class BBReaderFactory
         return (deser instanceof GeneratedReaderBase) || (deser instanceof GeneratedBuilderBase);
     }
 
-    // STATIC only: the stock scalar deserializer must be the one for the
-    // member's type (a StringDeserializer configured for an int property makes
-    // stock fail where an INT arm would store the number).
-    private static boolean deserializerFits(Kind kind, ValueDeserializer<?> deser, Class<?> raw) {
-        return SCALAR_DESER_KINDS.get(deser.getClass()) == kind && deser.handledType() == raw;
+    // STATIC only: the stock scalar deserializer must also be the instance for
+    // the member's own type (the Integer, Long and Boolean deserializers each
+    // have one for the primitive and one for the wrapper).
+    private static boolean deserializerFits(ValueDeserializer<?> deser, Class<?> raw) {
+        return deser.handledType() == raw;
     }
 
     private static Kind scalarKind(Class<?> raw) {
