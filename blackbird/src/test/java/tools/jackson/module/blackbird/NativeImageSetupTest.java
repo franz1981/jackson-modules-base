@@ -3,6 +3,7 @@ package tools.jackson.module.blackbird;
 import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -35,12 +36,21 @@ public class NativeImageSetupTest
         System.out.println("asked nothing");
     }
 
+    // As a file path: URL.getPath() keeps escapes such as %20.
+    private static String codeSource(Class<?> cls) {
+        try {
+            return Path.of(cls.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
     public void defaultModuleAsksNothingInANativeImage() throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String path = Stream.of(BlackbirdModule.class, NativeImageSetupTest.class,
                         ObjectMapper.class, JsonParser.class, JsonProperty.class)
-                .map(c -> c.getProtectionDomain().getCodeSource().getLocation().getPath())
+                .map(NativeImageSetupTest::codeSource)
                 .collect(Collectors.joining(File.pathSeparator));
         Process p = new ProcessBuilder(java.toString(),
                 "-Dorg.graalvm.nativeimage.imagecode=runtime", "-cp", path,

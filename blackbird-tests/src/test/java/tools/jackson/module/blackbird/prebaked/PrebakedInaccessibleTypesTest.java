@@ -67,7 +67,9 @@ public class PrebakedInaccessibleTypesTest
                         attempt(() -> bb.writeValueAsString(bb.readValue(doc, type))),
                         type.getSimpleName());
             }
-            // Every codec generated is found, and the three writers are.
+            // Every codec generated is found: the three writers, the readers of
+            // the POJOs (Hidden values stock) and Hidden's own (every property
+            // stock); ByCtor, whose constructor takes a Hidden, has no reader.
             Set<String> generated = new TreeSet<>();
             r.classNames().forEach((codec, bean) -> generated.add(bean
                     + (codec.contains(".BBWriter_") ? " SERIALIZER" : " DESERIALIZER")));
@@ -75,9 +77,11 @@ public class PrebakedInaccessibleTypesTest
             module.prebakedCodecs().lookups().stream().filter(Lookup::found)
                     .forEach(l -> found.add(l.beanClassName() + " " + l.direction()));
             assertEquals(generated, found);
-            for (Class<?> bean : types) {
-                assertTrue(found.contains(bean.getName() + " SERIALIZER"), found.toString());
-            }
+            Set<String> expected = new TreeSet<>(Set.of(BySetter.class.getName() + " DESERIALIZER",
+                    ByField.class.getName() + " DESERIALIZER", Hidden.class.getName() + " SERIALIZER",
+                    Hidden.class.getName() + " DESERIALIZER"));
+            types.forEach(bean -> expected.add(bean.getName() + " SERIALIZER"));
+            assertEquals(expected, found);
         }
     }
 }

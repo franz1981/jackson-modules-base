@@ -182,7 +182,7 @@ public class PrebakedScaleTest
         }
         List<Lookup> lookups = module.prebakedCodecs().lookups();
         assertEquals(2 * sample.size(), lookups.size(), lookups.toString());
-        assertEquals(!r.classNames().isEmpty(), lookups.stream().allMatch(Lookup::found),
-                lookups.toString());
+        assertTrue(r.classNames().isEmpty() ? lookups.stream().noneMatch(Lookup::found)
+                : lookups.stream().allMatch(Lookup::found), lookups.toString());
     }
 }

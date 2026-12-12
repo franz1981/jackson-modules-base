@@ -18,6 +18,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonPOJOBuilder;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.module.blackbird.BlackbirdModule;
+import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
 import tools.jackson.module.blackbird.PrebakedCodecs.Lookup;
 import tools.jackson.module.blackbird.StaticCodecGenerator;
 import tools.jackson.module.blackbird.internal.WriteHelpers;
@@ -162,20 +163,23 @@ public class PrebakedLoaderTest
     @Test
     public void getterReturnTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(GetterBean.class, Kid.class, GetterBean.class,
-                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()),
+                Direction.SERIALIZER);
     }
 
     @Test
     public void fieldTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(FieldBean.class, Kid.class, FieldBean.class,
-                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()),
+                Direction.SERIALIZER);
     }
 
     // A writer's loader with another copy of the helpers it calls.
     @Test
     public void writeHelpersDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Bean.class, WriteHelpers.class, Bean.class,
-                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()));
+                (m, bean) -> () -> m.writeValueAsString(bean.getConstructor().newInstance()),
+                Direction.SERIALIZER);
     }
 
     // A reader's loader with another copy of a Jackson class that only the
@@ -184,13 +188,15 @@ public class PrebakedLoaderTest
     @Test
     public void jacksonClassDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Bean.class, JsonToken.class, Bean.class,
-                (m, bean) -> () -> m.writeValueAsString(m.readValue("{\"y\":5,\"x\":7}", bean)));
+                (m, bean) -> () -> m.writeValueAsString(m.readValue("{\"y\":5,\"x\":7}", bean)),
+                Direction.SERIALIZER, Direction.DESERIALIZER);
     }
 
     @Test
     public void buildResultTypeDefinedAgainNotUsed() throws Exception {
         assertDescriptorTypeCopyNotUsed(Built.class, Built.class, BuiltBuilder.class,
-                (m, bean) -> () -> String.valueOf(m.readValue("{\"a\":3}", bean)));
+                (m, bean) -> () -> String.valueOf(m.readValue("{\"a\":3}", bean)),
+                Direction.DESERIALIZER);
     }
 
     // At build time: a bean whose own loader has another copy of the type its
@@ -220,14 +226,15 @@ public class PrebakedLoaderTest
     // use: with a mapper, on the class of bake's name in beans. The codecs
     // are used with no copy in dir (control), and not with the copy.
     private void assertDescriptorTypeCopyNotUsed(Class<?> bake, Class<?> copy, Class<?> codecBean,
-            BiFunction<ObjectMapper, Class<?>, Callable<String>> use) throws Exception {
+            BiFunction<ObjectMapper, Class<?>, Callable<String>> use, Direction... directions)
+            throws Exception {
         bake(bake);
         try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
             Class<?> bean = Prebake.in(beans, bake);
             BlackbirdModule module = BlackbirdModule.withPrebakedCodecs();
             assertEquals(attempt(use.apply(JsonMapper.builder().build(), bean)),
                     attempt(use.apply(JsonMapper.builder().addModule(module).build(), bean)));
-            assertTrue(lookups(module, codecBean).stream().allMatch(Lookup::found));
+            assertTrue(lookups(module, codecBean, directions).stream().allMatch(Lookup::found));
         }
         copy(copy);
         try (ChildFirstLoader beans = beans(); ChildFirstLoader codecs = codecs(beans)) {
@@ -238,16 +245,17 @@ public class PrebakedLoaderTest
             String expected = attempt(use.apply(JsonMapper.builder().build(), bean));
             assertEquals(expected, attempt(use.apply(bb, bean)));
             assertEquals(expected, attempt(use.apply(bb, bean)));
-            assertTrue(lookups(module, codecBean).stream().noneMatch(Lookup::found));
+            assertTrue(lookups(module, codecBean, directions).stream().noneMatch(Lookup::found));
         }
     }
 
-    // The lookups of the bean, one per direction used; each direction is
-    // asserted on its own.
-    private static List<Lookup> lookups(BlackbirdModule module, Class<?> bean) {
+    // The lookups of the bean: one in each of the directions used, no other.
+    private static List<Lookup> lookups(BlackbirdModule module, Class<?> bean,
+            Direction... directions) {
         List<Lookup> lookups = module.prebakedCodecs().lookups().stream()
                 .filter(l -> l.beanClassName().equals(bean.getName())).toList();
-        assertFalse(lookups.isEmpty(), module.prebakedCodecs().lookups().toString());
+        assertEquals(List.of(directions), lookups.stream().map(Lookup::direction).toList(),
+                module.prebakedCodecs().lookups().toString());
         return lookups;
     }
 
