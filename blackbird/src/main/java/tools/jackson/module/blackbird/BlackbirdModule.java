@@ -67,7 +67,9 @@ public class BlackbirdModule extends JacksonModule
      * the bootstrap or platform loader), and otherwise the stock
      * (de)serializer. Nothing is read from the calling thread, and the module
      * keeps no class loader. Module discovery, before or after it, adds a
-     * module that installs nothing next to it.
+     * module that installs nothing next to it. The codec classes are trusted
+     * code of the application, like its own classes: a lookup checks a class's
+     * name, base class and the classes it links, not its bytes.
      *<p>
      * It needs a single Blackbird among the application's class loaders. With
      * another copy, a run-time module of that copy (from module discovery, say)

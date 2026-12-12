@@ -136,7 +136,9 @@ log.info(blackbird.prebakedCodecs().summary());
   the class `result.classNames()` maps it to: the bean class, the builder
   class of a builder-based reader, or a Blackbird class for a bean of the
   JDK. That loader must define the codec class: ship it next to that class.
-  The calling thread's context loader is not used.
+  The calling thread's context loader is not used. Codec classes are trusted
+  code of the application, like its own classes: a lookup checks a class's
+  name, base class and the classes it links, not its bytes.
 - A bean keeps the stock (de)serializer when its codec class is missing,
   does not load or initialize, has another base class, or its loader resolves
   a class the codec links to another class than the mapper's; and when the
