@@ -1,5 +1,6 @@
 package tools.jackson.module.blackbird;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -12,9 +13,11 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
  * The codecs of a module from {@link BlackbirdModule#withPrebakedCodecs()},
  * and the record of their use. A bean's codec is the class its plan names,
  * loaded through the bean's class loader (Blackbird's for a class of the
- * JDK); one that is missing, fails to load or initialize, has another base class or links other
- * classes than the bean's is not found (the bean stays stock). A
- * {@link VirtualMachineError} is rethrown.
+ * JDK); one that is missing, fails to load or initialize, has another base
+ * class or links other classes than the bean's is not found (the bean stays
+ * stock). A {@link VirtualMachineError}, also one from the codec's
+ * constructor, is handled as for a codec generated at run time: a
+ * {@link StackOverflowError} leaves the bean stock, another is rethrown.
  *
  * @since 3.4
  */
@@ -45,16 +48,20 @@ public final class PrebakedCodecs
     }
 
     // The shipped codecs, through the loader of the bean's lookupClass. Any
-    // failure but the JVM's own is a miss.
+    // failure but the JVM's own is a miss; those go to the factories'
+    // tryGenerate, as from a codec generated at run time.
     static StaticCodecs shipped() {
         return plan -> {
             try {
                 ClassLoader loader = lookupClass(plan.beanClass()).getClassLoader();
                 exportInternal(loader);
                 return plan.instantiate(Class.forName(plan.className(), false, loader));
-            } catch (VirtualMachineError e) {
-                throw e;
             } catch (Throwable e) {
+                Throwable t = (e instanceof InvocationTargetException && e.getCause() != null)
+                        ? e.getCause() : e;
+                if (t instanceof VirtualMachineError vme) {
+                    throw vme;
+                }
                 CodegenDebug.log(() -> plan.direction() + " no prebaked codec "
                         + plan.className() + ": " + e);
                 return null;

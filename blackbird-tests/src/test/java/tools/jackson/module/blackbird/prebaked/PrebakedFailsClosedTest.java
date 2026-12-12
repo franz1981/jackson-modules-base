@@ -3,6 +3,7 @@ package tools.jackson.module.blackbird.prebaked;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeTransform;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -13,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,9 +88,20 @@ public class PrebakedFailsClosedTest
 
     @Test
     public void classWhoseInitializerThrowsAVirtualMachineError() throws Exception {
+        assertThrowsWriting(codec -> failingInit(codec, InternalError.class));
+    }
+
+    // Also from the constructor, which the lookup calls through reflection.
+    @Test
+    public void classWhoseConstructorThrowsAVirtualMachineError() throws Exception {
+        assertThrowsWriting(codec -> failingConstructor(codec, InternalError.class));
+    }
+
+    // Writing an A, with A's writer changed by breaker, throws an InternalError.
+    private void assertThrowsWriting(UnaryOperator<byte[]> breaker) throws Exception {
         String writer = writerOfA(Prebake.write(dir, JsonMapper.builder().build(), List.of(A.class)));
         Path file = dir.resolve(writer.replace('.', '/') + ".class");
-        Files.write(file, failingInit(Files.readAllBytes(file), InternalError.class));
+        Files.write(file, breaker.apply(Files.readAllBytes(file)));
         try (URLClassLoader owner = Prebake.owner(dir)) {
             Object a = Prebake.in(owner, A.class).getConstructor().newInstance();
             ObjectMapper bb = JsonMapper.builder().addModule(BlackbirdModule.withPrebakedCodecs()).build();
@@ -149,6 +162,19 @@ public class PrebakedFailsClosedTest
                                 .invokespecial(ConstantDescs.CD_Object, ConstantDescs.INIT_NAME,
                                         ConstantDescs.MTD_void)
                                 .return_()));
+    }
+
+    // The codec class with a constructor that throws.
+    private static byte[] failingConstructor(byte[] codec, Class<? extends Throwable> thrown) {
+        ClassFile cf = ClassFile.of();
+        ClassDesc t = ClassDesc.of(thrown.getName());
+        // Drops each element of the body, then throws.
+        CodeTransform dropAll = (code, e) -> { };
+        return cf.transformClass(cf.parse(codec), ClassTransform.transformingMethodBodies(
+                m -> m.methodName().equalsString(ConstantDescs.INIT_NAME),
+                dropAll.andThen(CodeTransform.endHandler(code -> code.new_(t).dup()
+                        .invokespecial(t, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                        .athrow()))));
     }
 
     // The codec class with a static initializer that throws.
