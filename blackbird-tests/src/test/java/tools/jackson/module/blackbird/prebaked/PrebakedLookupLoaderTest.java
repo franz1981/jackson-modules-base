@@ -163,26 +163,28 @@ public class PrebakedLookupLoaderTest
         return BlackbirdModule.withPrebakedCodecs(l);
     }
 
-    // Read back from a JDK stream, a mapper made with a given loader is
-    // withPrebakedCodecs(): the beans' loaders, not the given one nor the
-    // reading thread's.
+    // Read back from a JDK stream, a mapper whose module was made with a
+    // given loader has withPrebakedCodecs(): the beans' loaders, not the given
+    // one nor the reading thread's.
     @Test
     public void readBackLooksInTheBeansLoader() throws Exception {
         try (URLClassLoader own = bake(); URLClassLoader given = Prebake.loader(dir)) {
             Class<?> copy = own.loadClass(Bean.class.getName());
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-                out.writeObject(BlackbirdModule.withPrebakedCodecs(given));
+                out.writeObject(JsonMapper.builder()
+                        .addModule(BlackbirdModule.withPrebakedCodecs(given)).build());
             }
             for (Class<?> bean : List.of(copy, Bean.class)) {
-                BlackbirdModule module = inContext(given, () -> {
+                ObjectMapper mapper = inContext(given, () -> {
                     try (ObjectInputStream in = new ObjectInputStream(
                             new ByteArrayInputStream(bytes.toByteArray()))) {
-                        return (BlackbirdModule) in.readObject();
+                        return (ObjectMapper) in.readObject();
                     }
                 });
                 boolean expected = (bean == copy);
-                assertEquals(List.of(expected, expected), inContext(given, () -> use(module, bean)));
+                assertEquals(List.of(expected, expected),
+                        inContext(given, () -> use(mapper, bean, "{\"n\":3}")));
             }
         }
     }
@@ -293,11 +295,15 @@ public class PrebakedLookupLoaderTest
     // plain Jackson does; whether each direction found its codec.
     private static List<Boolean> use(BlackbirdModule module, Class<?> bean, String json)
             throws Exception {
-        ObjectMapper mapper = JsonMapper.builder().addModule(module).build();
+        return use(JsonMapper.builder().addModule(module).build(), bean, json);
+    }
+
+    private static List<Boolean> use(ObjectMapper mapper, Class<?> bean, String json) {
         ObjectMapper plain = JsonMapper.builder().build();
         assertEquals(plain.writeValueAsString(plain.readValue(json, bean)),
                 mapper.writeValueAsString(mapper.readValue(json, bean)));
-        List<Lookup> lookups = module.prebakedCodecs().lookups();
+        List<Lookup> lookups = ((BlackbirdModule) mapper.registeredModules().iterator().next())
+                .prebakedCodecs().lookups();
         assertEquals(2, lookups.size(), lookups.toString());
         return lookups.stream().map(Lookup::found).toList();
     }

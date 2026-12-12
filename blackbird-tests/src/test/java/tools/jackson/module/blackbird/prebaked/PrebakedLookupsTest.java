@@ -1,10 +1,6 @@
 package tools.jackson.module.blackbird.prebaked;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.lang.ref.WeakReference;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
@@ -194,36 +190,6 @@ public class PrebakedLookupsTest
         ObjectMapper mapper = JsonMapper.builder().addModule(module).build();
         mapper.writeValueAsString(mapper.readValue("{\"n\":3}", GenerateModels.Good.class));
         return module.prebakedCodecs();
-    }
-
-    // A mapper comes back from JDK serialization with withPrebakedCodecs():
-    // the stream names no class loader, and the reading thread's is not used,
-    // so codecs that only the writer's given loader sees are not found.
-    @Test
-    public void mapperSurvivesJdkSerialization() throws Exception {
-        ClassLoader loader = bakedLoader();
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-            out.writeObject(JsonMapper.builder().addModule(Prebake.module(loader)).build());
-        }
-        for (ClassLoader reader : new ClassLoader[] { loader, getClass().getClassLoader() }) {
-            Thread t = Thread.currentThread();
-            ClassLoader old = t.getContextClassLoader();
-            t.setContextClassLoader(reader);
-            ObjectMapper mapper;
-            try (ObjectInputStream in = new ObjectInputStream(
-                    new ByteArrayInputStream(bytes.toByteArray()))) {
-                mapper = (ObjectMapper) in.readObject();
-            } finally {
-                t.setContextClassLoader(old);
-            }
-            assertEquals("{\"n\":3}", mapper.writeValueAsString(
-                    mapper.readValue("{\"n\":3}", GenerateModels.Good.class)));
-            PrebakedCodecs codecs = mapper.registeredModules().stream()
-                    .map(m -> ((BlackbirdModule) m).prebakedCodecs()).findFirst().orElseThrow();
-            assertFalse(found(codecs, GenerateModels.Good.class, Direction.SERIALIZER));
-            assertFalse(found(codecs, GenerateModels.Good.class, Direction.DESERIALIZER));
-        }
     }
 
     @Test

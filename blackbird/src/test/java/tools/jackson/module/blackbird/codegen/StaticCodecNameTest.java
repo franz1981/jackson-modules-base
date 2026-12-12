@@ -50,6 +50,15 @@ public class StaticCodecNameTest
         assertNotEquals(lo, repl);
     }
 
+    // Descs.of describes a class of the JDK or of StaticCodecs.NAMED, and no
+    // other: generated code names no class the identity check leaves out.
+    @Test
+    public void descsOnlyOfClassesTheIdentityCheckCovers() {
+        assertEquals("Ltools/jackson/core/JsonToken;",
+                Descs.of(tools.jackson.core.JsonToken.class).descriptorString());
+        assertThrows(IllegalStateException.class, () -> Descs.of(StaticCodecNameTest.class));
+    }
+
     // The inputs of the emitters, by record component. Each is in the plan key
     // (ReaderCodegen.provide, WriterCodegen.provide), is data rather than
     // bytes, or follows from those. A new component fails here: key it there,
