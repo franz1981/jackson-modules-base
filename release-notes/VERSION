@@ -22,6 +22,18 @@ Active maintainers:
 === Releases ===
 ------------------------------------------------------------------------
 
+3.4.0 (not yet released)
+
+#NNN: (blackbird) Prebaked codecs: `StaticCodecGenerator.generate(mapper, types, skipped)`
+  generates codec classes at build time, as ordinary class files that link public bean
+  members directly; `BlackbirdModule.withPrebakedCodecs()` looks each one up through the
+  class loader of its bean class and defines no class at run time. A bean whose codec
+  class is missing, or was generated for another mapper configuration, other classes or
+  other Blackbird, jackson-core or jackson-databind versions, keeps the stock
+  (de)serializer; `prebakedCodecs()` reports the lookups. Needs Java 25 at build and at
+  run time. Classes generated at run time by `new BlackbirdModule()` are unchanged.
+ (contributed by @<author>)
+
 3.3.1 (not yet released)
 
 #378: (blackbird) Record codegen gated off for generic record components
