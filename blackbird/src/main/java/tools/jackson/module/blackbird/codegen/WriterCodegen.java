@@ -63,9 +63,9 @@ public final class WriterCodegen
             StaticLinkage.Form staticForm) {}
 
     /**
-     * The binary name of the class that holds the write helpers of all
-     * generated writers. It is defined once in this package, before the
-     * first writer, and the writers call it by name.
+     * The binary name of the class that holds the write helpers of the HIDDEN
+     * writers, defined once in this package before the first of them (STATIC
+     * writers call {@code internal.WriteHelpers}).
      */
     static final String HELPERS_CLASS = WriterCodegen.class.getPackageName() + ".WriteHelpers";
 

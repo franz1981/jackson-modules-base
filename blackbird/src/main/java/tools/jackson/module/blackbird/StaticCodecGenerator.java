@@ -61,7 +61,7 @@ public final class StaticCodecGenerator
      * Blackbird in place of any registered BlackbirdModule) resolves them, and
      * of the declared property types their serializers reach (values of other
      * run-time types must be given as types; a reached type nested more than
-     * 8 levels deep is not walked, and a root's walk stops after 10,000
+     * 8 levels deep is not walked, and a root's walk stops past 10,000
      * types). The files do not depend on the order of the types.
      *<p>
      * {@code skipped} gets the root type and, once per distinct text,

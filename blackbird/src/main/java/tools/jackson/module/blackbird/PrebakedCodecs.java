@@ -12,11 +12,12 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
  * The codecs of a module from {@link BlackbirdModule#withPrebakedCodecs()},
  * and the record of their use. A bean's codec is the class its plan names,
  * loaded through the bean's class loader (Blackbird's for a class of the
- * JDK); one that is missing, fails to load or initialize, has another base
- * class or links other classes than the bean's is not found (the bean stays
- * stock). A {@link VirtualMachineError}, also one from the codec's
- * constructor, is handled as for a codec generated at run time: a
- * {@link StackOverflowError} leaves the bean stock, another is rethrown.
+ * JDK); one that is missing, fails to load or initialize, does not extend
+ * its codec base class, or links a class its loader resolves to another one
+ * (not checked in a native image) is not found (the bean stays stock). A
+ * {@link VirtualMachineError}, also one from the codec's constructor, is
+ * handled as for a codec generated at run time: a {@link StackOverflowError}
+ * leaves the bean stock, another is rethrown.
  *
  * @since 3.4
  */
@@ -28,8 +29,9 @@ public final class PrebakedCodecs
     /**
      * One lookup, made when databind creates the (de)serializer of a bean (or
      * builder) class, not per value. {@code found}: a shipped codec class for
-     * it loaded and its instance is that (de)serializer, which databind may
-     * still adapt to a property (for example {@code @JsonFormat(shape = ARRAY)}).
+     * it loaded and its instance was returned in place of the stock one;
+     * databind may still adapt or replace it for a property (for example
+     * {@code @JsonFormat(shape = ARRAY)}).
      */
     public record Lookup(String beanClassName, Direction direction, boolean found) {}
 

@@ -100,9 +100,7 @@ public final class StaticLinkage
     }
 
     // These checks read reflection data databind already resolved (no class
-    // loads). describe() and methodType() would throw only for a hidden class,
-    // which canName rejects as an owner and no descriptor can name; the
-    // factories' tryGenerate catches what they throw.
+    // loads); the factories' tryGenerate catches what they throw.
 
     /** A no-argument getter (or build method) call, or null. */
     public static Link getter(Method getter, Class<?> owner) {
@@ -229,8 +227,7 @@ public final class StaticLinkage
         return MethodType.methodType(ret, e.getParameterTypes()).describeConstable().orElseThrow();
     }
 
-    // Only a hidden class has no descriptor: canName rejects one as an owner,
-    // and no descriptor can name one.
+    // Empty in JDK 25 only for a hidden class or an array of one.
     static ClassDesc describe(Class<?> c) {
         return c.describeConstable().orElseThrow();
     }

@@ -37,9 +37,10 @@ import tools.jackson.module.blackbird.ser.BBSerializerModifier;
  * An explicit registration fails with an {@link IllegalStateException},
  * whether or not discovery runs too.
  *<p>
- * Prebaked codecs: {@link #withPrebakedCodecs()} defines no class; it uses the
- * codec classes {@link StaticCodecGenerator} generated, or the stock
- * (de)serializer. It needs Java 25, also in a native image.
+ * Prebaked codecs: {@link #withPrebakedCodecs()} generates no class; it uses
+ * the codec classes {@link StaticCodecGenerator} generated, which link only
+ * public members, or the stock (de)serializer (the paragraphs above describe
+ * codecs generated at run time). It needs Java 25, also in a native image.
  */
 public class BlackbirdModule extends JacksonModule
     implements java.io.Serializable // @since 3.1

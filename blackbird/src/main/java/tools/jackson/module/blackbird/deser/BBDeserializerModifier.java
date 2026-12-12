@@ -14,8 +14,8 @@ import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
 
 /**
- * Wraps eligible stock bean deserializers in a placeholder that generates a
- * per-bean codec at resolve time (ClassFile API hidden class). Every gate that
+ * Wraps eligible stock bean deserializers in a placeholder that gets a per-bean
+ * codec at resolve time (one it generates, or a prebaked one). Every gate that
  * fails leaves the stock deserializer in place, so behavior never changes for
  * beans the generator does not fully understand. Most gates run at resolve
  * time, on the resolved stock deserializer (see BBReaderFactory); this

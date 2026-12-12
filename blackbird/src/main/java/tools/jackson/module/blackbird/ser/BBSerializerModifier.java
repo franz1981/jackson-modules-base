@@ -14,9 +14,9 @@ import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
 
 /**
- * Wraps eligible stock bean serializers in a placeholder that generates a
- * per-bean writer at resolve time. Every gate that fails leaves the stock
- * serializer in place.
+ * Wraps eligible stock bean serializers in a placeholder that gets a per-bean
+ * writer at resolve time (one it generates, or a prebaked one). Every gate
+ * that fails leaves the stock serializer in place.
  */
 public class BBSerializerModifier extends ValueSerializerModifier
 {
