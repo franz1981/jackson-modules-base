@@ -54,10 +54,12 @@ import tools.jackson.module.blackbird.internal.IndexMasks;
  * codec (a STOCK arm). Every decision stock databind has already made - which
  * names are ignored or included, how names match (aliases, case
  * insensitivity), which creator builds the bean - is read from the resolved
- * stock deserializer, not computed again. Member access goes through
- * {@link MemberHandles}, which reaches exactly what stock databind can
- * invoke, so accessibility never gates a bean the stock path handles - an
- * access failure demotes to stock, which fails the same way.
+ * stock deserializer, not computed again. In a codec generated at run time,
+ * member access goes through {@link MemberHandles}, which reaches exactly what
+ * stock databind can invoke, so accessibility never gates a bean the stock
+ * path handles - an access failure demotes to stock, which fails the same way.
+ * A STATIC codec links public members only (StaticLinkage): another member is
+ * a STOCK arm, and a record or builder it cannot construct gets no codec.
  */
 final class BBReaderFactory
 {
@@ -215,8 +217,9 @@ final class BBReaderFactory
         if (build == null) {
             return gate("builder without build method");
         }
-        // The builder class itself may be private: the codec never names it
-        // (the instantiator creates it, and the handles are erased).
+        // At run time the builder class itself may be private: the codec never
+        // names it (the instantiator creates it, and the handles are erased).
+        // A STATIC codec links the build method, which must be public.
         if (build.getParameterCount() != 0) {
             return gate("builder shape");
         }

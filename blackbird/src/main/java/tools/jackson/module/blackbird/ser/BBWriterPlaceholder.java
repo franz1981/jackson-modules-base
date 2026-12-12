@@ -28,7 +28,7 @@ final class BBWriterPlaceholder extends BeanSerializer
     // serializer as well.
     private final BeanSerializerBase _original;
 
-    // Null: HIDDEN linkage (generate); otherwise the source of STATIC writers
+    // StaticCodecs.Hidden (writers generated at run time) or the source of STATIC writers
     private final StaticCodecs _staticCodecs;
 
     private volatile ValueSerializer<Object> _codec;

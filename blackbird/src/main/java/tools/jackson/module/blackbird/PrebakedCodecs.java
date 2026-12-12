@@ -95,8 +95,9 @@ public final class PrebakedCodecs
         return list;
     }
 
-    // Not Comparator.comparing: on the JVM, its serializable lambdas load
-    // ClassFile API classes that nothing else of a prebaked module loads.
+    // Not Comparator.comparing: on JDK 25 its serializable lambdas loaded
+    // ClassFile API classes that nothing else of a prebaked module loads
+    // (PrebakedReachabilityTest fails with it).
     private static int order(Lookup a, Lookup b) {
         int c = a.beanClassName().compareTo(b.beanClassName());
         if (c == 0) {

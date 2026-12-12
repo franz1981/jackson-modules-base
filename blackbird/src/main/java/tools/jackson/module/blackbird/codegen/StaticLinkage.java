@@ -99,8 +99,10 @@ public final class StaticLinkage
         return name.length() + ":" + name;
     }
 
-    // These checks only read reflection data databind already resolved (no
-    // class loads), so they do not throw; tryGenerate catches what would.
+    // These checks read reflection data databind already resolved (no class
+    // loads). describe() and methodType() would throw only for a hidden class,
+    // which canName rejects as an owner and no descriptor can name; the
+    // factories' tryGenerate catches what they throw.
 
     /** A no-argument getter (or build method) call, or null. */
     public static Link getter(Method getter, Class<?> owner) {

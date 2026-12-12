@@ -39,10 +39,12 @@ import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
  * Builds a generated serializer from a resolved stock bean serializer, or
  * returns null when the bean does not qualify. Same philosophy as the
  * deserializer side: anything not cheaply verifiable rides the stock
- * PropertyWriter from generated code, and member access goes through
- * {@link MemberHandles} - databind ran fixAccess on every accessor before
- * this factory sees it, so an unreflect failure means the stock path could
- * not read the property either, and the property demotes.
+ * PropertyWriter from generated code. In a writer generated at run time,
+ * member access goes through {@link MemberHandles} - databind ran fixAccess on
+ * every accessor before this factory sees it, so an unreflect failure means
+ * the stock path could not read the property either, and the property
+ * demotes. A STATIC writer links public members only (StaticLinkage); another
+ * member is a STOCK arm.
  */
 final class BBWriterFactory
 {

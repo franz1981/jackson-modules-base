@@ -225,8 +225,10 @@ public final class StaticCodecGenerator
     }
 
     // Emits the class of each plan once, and keeps it once it is known to be
-    // usable here; returns no codec, so the copy keeps stock (de)serializers,
-    // which a plan takes as a child's as it would a codec.
+    // usable here. It returns no codec, so the copy keeps the stock
+    // (de)serializers: a STATIC plan takes any bean (de)serializer as a
+    // child's, so a plan is the same whether its children were planned first
+    // or not.
     private static final class Definer implements StaticCodecs
     {
         final Map<String, String> _defined = new TreeMap<>();

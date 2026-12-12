@@ -32,7 +32,7 @@ final class BBReaderPlaceholder extends BeanDeserializer
     // disabled DEFAULT_VIEW_INCLUSION forces onto unannotated properties).
     private final boolean _declaresViews;
 
-    // Null: HIDDEN linkage (generate); otherwise the source of STATIC codecs
+    // StaticCodecs.Hidden (codecs generated at run time) or the source of STATIC codecs
     private final StaticCodecs _staticCodecs;
 
     private volatile ValueDeserializer<Object> _codec;

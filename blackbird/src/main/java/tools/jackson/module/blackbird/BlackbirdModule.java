@@ -82,8 +82,8 @@ public class BlackbirdModule extends JacksonModule
     }
 
     // A module with prebaked codecs. Its own setupModule installs the STATIC
-    // modifiers only: no code reachable from it calls the generators, the
-    // emitters or a class definer (PrebakedReachabilityTest).
+    // modifiers only: PrebakedReachabilityTest finds no call from it to the
+    // generators, the emitters or a class definer.
     static final class PrebakedModule extends BlackbirdModule
     {
         private static final long serialVersionUID = 1L;

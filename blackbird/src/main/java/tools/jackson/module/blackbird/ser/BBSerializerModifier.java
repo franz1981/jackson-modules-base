@@ -60,8 +60,9 @@ public class BBSerializerModifier extends ValueSerializerModifier
             return skip(beanDescRef, serializer, "not a stock bean serializer");
         }
         // Non-static inner classes stay stock for symmetry with the reader
-        // side; no other class-shape gate remains, since generated writers
-        // never name the bean class. The static check runs first: for a
+        // side; no other class-shape gate remains here: a writer generated at
+        // run time never names the bean class, and a STATIC one names only
+        // classes StaticLinkage accepts. The static check runs first: for a
         // static member class redefined in a foreign classloader,
         // getEnclosingClass raises IncompatibleClassChangeError (its
         // InnerClasses metadata resolves to the parent-loaded owner), and
