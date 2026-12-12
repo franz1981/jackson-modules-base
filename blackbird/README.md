@@ -6,7 +6,8 @@ each bean type it defines one hidden class with the JDK ClassFile API
 matches property names with the parser's `PropertyNameMatcher`, dispatches on
 the match index with a `tableswitch`, and reads each property with direct,
 monomorphic code. The JIT sees one inlinable region per bean type instead of
-the stock dispatch chain.
+the stock dispatch chain. This README describes that default mode; for codecs
+generated at build time, see "Prebaked codecs" below.
 
 This is the second Blackbird engine. The first (Jackson 2.x, and 3.x before
 this version) built accessor lambdas with `LambdaMetafactory` inside the stock
@@ -41,7 +42,7 @@ deserializer loop. The current engine replaces the loop itself. Blackbird
 
 The module passes the full Blackbird test suite.
 
-Generated codecs unload with the mapper: the hidden classes are anchored only
+Run-time codecs unload with the mapper: the hidden classes are anchored only
 by the codec instances in the mapper's caches. The old engine's lambdas stayed
 alive with the target ClassLoader, so applications that created many mappers
 ran out of metaspace. That limitation is gone.
@@ -95,20 +96,24 @@ Blackbird defines the generated codecs in its own module.
 
 Blackbird can also generate its codecs at build time, as ordinary class
 files that a build ships with the application. A module made with
-`BlackbirdModule.withPrebakedCodecs()` defines no class at run time: each
-bean uses the shipped class of its codec, which reaches the bean's members
-with direct instructions instead of method handles. Both sides need Java 25
-or later.
+`BlackbirdModule.withPrebakedCodecs()` generates no class at run time: a bean
+it would accelerate gets the shipped codec class of its plan, found by name,
+which reaches the bean's members with direct instructions instead of method
+handles; without one, the bean keeps the stock (de)serializer. Both sides
+need Java 25 or later.
 
 At build time, with the mapper configuration the application will use:
 
 ```java
 StaticCodecGenerator.Result result = StaticCodecGenerator.generate(
-    mapper, List.of(Order.class, Customer.class),
-    (type, reason) -> log.warn("no codecs for " + type + ": " + reason));
-// result.files(): resource path -> class bytes
+    mapper, List.of(Order.class, Customer.class), (type, why) -> log.warn(why));
+for (Map.Entry<String, byte[]> file : result.files().entrySet()) {
+    Path path = classesDir.resolve(file.getKey()); // the build's class output
+    Files.createDirectories(path.getParent());
+    Files.write(path, file.getValue());
+}
 // result.classNames(): codec class name -> name of the class whose class
-//   loader must define that codec class
+//   loader must find that codec class
 ```
 
 At run time:
@@ -118,66 +123,61 @@ BlackbirdModule blackbird = BlackbirdModule.withPrebakedCodecs();
 ObjectMapper mapper = JsonMapper.builder().addModule(blackbird).build();
 ...
 log.info(blackbird.prebakedCodecs().summary());
-// blackbird.prebakedCodecs().lookups(): per bean class and direction,
-// whether a shipped codec was found
+// blackbird.prebakedCodecs().lookups(): per bean class name and direction
+// (not per class loader or plan), whether a codec class was found
 ```
 
-- `generate` resolves each given type on a copy of the mapper and returns a
-  class for every codec Blackbird plans there, including those of the
-  declared property types it reaches; values of other run-time types must be
-  given as types. It defines and instantiates each class in the build JVM and
-  returns only those for which that works. `skipped` receives, with a
-  reason: a type that is a hidden class; a type whose serializer or
-  deserializer fails to resolve (that side's codecs only); a type whose walk
-  reaches more than 10,000 types; and the type during whose resolution a
-  planned codec was not generated (a hidden class, a method over the size
-  limit, a class that does not work in the build JVM).
+- `generate` resolves each given type on a copy of the mapper, and the
+  declared property types their serializers reach; values of other run-time
+  types must be given as types. It returns the codec classes it could define
+  and instantiate in the build JVM. `skipped` gets each type or codec left
+  out, and why; the javadoc of `generate` lists what it reports and what not.
 - Packaging: a codec class is looked up by name through the class loader of
   the class `result.classNames()` maps it to: the bean class, the builder
   class of a builder-based reader, or a Blackbird class for a bean of the
-  JDK. That loader must define the codec class: ship it next to that class.
-  The calling thread's context loader is not used. Codec classes are trusted
-  code of the application, like its own classes: a lookup checks a class's
-  name, base class and the classes it links, not its bytes.
+  JDK. Ship it next to that class; the calling thread's context loader is not
+  used. Codec classes are trusted code of the application, like its own
+  classes: a lookup checks a class's name, base class and the classes it
+  links, not its bytes.
 - A bean keeps the stock (de)serializer when its codec class is missing,
-  does not load or initialize, has another base class, or its loader resolves
-  a class the codec links to another class than the mapper's; and when the
-  run-time mapper plans the bean differently (another configuration, other
-  bean classes) or runs other versions of Blackbird, jackson-core or
-  jackson-databind: the class name carries a digest of the plan and of those
-  versions. A `VirtualMachineError` other than `StackOverflowError` is
-  rethrown, also from a codec's static initializer or constructor.
+  does not load or initialize, does not extend Blackbird's codec base class,
+  or its loader resolves a class the codec links to another class than the
+  mapper's (not checked in a native image). A codec class serves only the
+  plan it was generated for: its name carries a digest of the plan, of the
+  Blackbird, jackson-core and jackson-databind versions and of a value
+  Blackbird keeps by hand; two builds of one version get the same names.
+  Errors of the JVM are handled as for codecs generated at run time.
 - Fewer beans and members get a codec than at run time: a codec links only
-  public members of public classes in exported packages. A private or
-  package-private field or method is handled as a stock property inside the
-  codec; a bean with a non-public no-argument constructor is created through
-  databind's instantiator; a package-private record, a record with a
-  component of an inaccessible type and a builder with a non-public build
-  method get no reader; a hidden class gets no codec. Codec classes are also
-  wider than the run-time ones: with `int` properties, a writer for up to
-  254 properties and a reader for up to 102 (375 and 129 at run time).
-- "Found" in `lookups()` means that the shipped class loaded and its instance
-  became the bean's (de)serializer when databind created it; databind may
-  still use another (de)serializer for a property (`@JsonFormat(shape =
-  ARRAY)`, for example). A bean Blackbird does not plan a codec for is not
-  listed.
+  public members of public classes in exported packages (other gates as at
+  run time). A private or package-private field or method is handled as a
+  stock property inside the codec; a POJO with a non-public no-argument
+  constructor is created through databind's instantiator; a package-private
+  record, a record with a component of an inaccessible type and a builder
+  with a non-public build method get no reader; a hidden class gets no
+  codec. Codec methods also reach the size limit sooner (public beans of
+  `int` properties, JDK 25.0.2: writers up to 254 properties, readers up to
+  102, against 375 and 129 at run time).
+- "Found" in `lookups()` means that the shipped class loaded and its
+  instance was returned in place of the stock (de)serializer; databind may
+  still adapt or replace it for a property (`@JsonFormat(shape = ARRAY)`,
+  for example). A bean is listed once the module, in any mapper, looked up
+  a codec for it.
 - Tested arrangements: the class path; the module path with Blackbird as a
   named module and the beans and their codecs in the unnamed module of one
-  class loader (Blackbird exports its internal package, which codec classes
-  extend, to that loader's unnamed module at the first lookup). Codec classes
-  inside a named application module are not tested.
+  class loader (before each lookup, found or not, Blackbird exports its
+  internal package, which codec classes extend, to that loader's unnamed
+  module). Codec classes inside a named application module are not tested.
 - GraalVM native image: register each class of `result.classNames()` for
-  reflective construction; the image then uses the shipped codecs. In the
-  image measured (GraalVM CE 25), classes of the ClassFile API, which only
-  run-time generation uses, were still included while Blackbird's service
-  provider (`META-INF/services/tools.jackson.databind.JacksonModule`) was
-  active, and none were with it excluded
+  reflective construction. In the image measured (GraalVM CE 25.5.5.0.3, a
+  Blackbird build based on 3.3.0) the codecs found were those a JVM found,
+  and classes of the ClassFile API, which Blackbird uses at run time only to
+  generate codecs, were in the image unless its service provider was excluded
   (`-H:ServiceLoaderFeatureExcludeServiceProviders=tools.jackson.module.blackbird.internal.DiscoveredBlackbirdModule`).
-- A prebaked module, and a mapper that holds it, is JDK-serializable; it
-  reads back as `withPrebakedCodecs()`. Module discovery, before or after a
-  prebaked module, adds a module that installs nothing.
-- With `-Dblackbird.debug.codegen=true`, a codec that is not found prints
-  why.
+- A prebaked module is JDK-serializable (also in a mapper) and reads back as
+  `withPrebakedCodecs()`, with no lookups. Module discovery, before or after
+  it, adds a module that installs nothing (one Blackbird on the class path).
+- With `-Dblackbird.debug.codegen=true`, each lookup that finds no codec is
+  printed, most with the reason.
 
 ## What is optimized?
 
@@ -215,7 +215,8 @@ Deserialization (JSON to POJOs):
 
 Serialization (POJOs to JSON): straight-line writers with pre-encoded name
 constants and direct getter or field reads. Property writes go through one
-generated class of write helpers that all writers share. The helpers are
+class of write helpers that all writers share (generated at run time; an
+ordinary class for prebaked codecs). The helpers are
 sized to compile as standalone units, which avoids a C2 code-quality penalty
 for inlined copies of hot jackson-core methods inside looping writer bodies,
 and one shared copy keeps the compiled code small.
@@ -246,7 +247,8 @@ With `-Dblackbird.debug.codegen=true`, the module prints each generation
 decision (engaged, or which gate demoted the bean) to standard error. With
 `-Dblackbird.debug.dumpDir=<dir>`, the module writes each generated class's
 bytes to that directory as `<bean-class-name>-reader.class` or
-`-writer.class`, for inspection with javap or a decompiler.
+`-writer.class` (a prebaked codec as `<codec-class-name>.class` when
+`generate` emits it), for inspection with javap or a decompiler.
 
 When code generation fails for a bean, the bean keeps the stock path, and
 the module logs the failure at `DEBUG` (`FINE` in java.util.logging) through
