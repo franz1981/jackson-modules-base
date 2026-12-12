@@ -55,10 +55,12 @@ public final class ReaderCodegen
     // (Object, eV)void in POJO mode, (Object, eV)Object in builder mode (the
     // returned builder is kept), and null in record mode (values collect into
     // locals) and for STOCK arms. type is the record component type in record
-    // mode and the child value type for CHILD; child is the linked generated
-    // codec for CHILD (a GeneratedReaderBase or GeneratedBuilderBase).
-    // link: STATIC linkage's store, in place of handle. required: the stock
-    // property's isRequired(), which the record emitter reads.
+    // mode and the child value type for CHILD; child is the child's
+    // deserializer for CHILD (a generated codec, GeneratedReaderBase or
+    // GeneratedBuilderBase; in STATIC linkage, any bean deserializer).
+    // link: STATIC linkage's store, in place of handle. required: in record
+    // mode, the stock property's isRequired(), which the record emitter reads;
+    // false otherwise.
     public record GenProp(String name, Kind kind, SettableBeanProperty stock,
             Class<?> type, ValueDeserializer<?> child, MethodHandle handle, Link link,
             boolean required) {
@@ -68,8 +70,7 @@ public final class ReaderCodegen
 
         public GenProp(String name, Kind kind, SettableBeanProperty stock, Class<?> type,
                 ValueDeserializer<?> child, MethodHandle handle, Link link) {
-            this(name, kind, stock, type, child, handle, link,
-                    stock != null && stock.isRequired());
+            this(name, kind, stock, type, child, handle, link, false);
         }
     }
 

@@ -436,7 +436,8 @@ final class BBReaderFactory
                     kind = Kind.STOCK;
                 }
             }
-            props.add(new GenProp(prop.getName(), kind, prop, compType, child, null, null));
+            props.add(new GenProp(prop.getName(), kind, prop, compType, child, null, null,
+                    prop.isRequired()));
         }
         // The stock fallback paths of the codec read non-creator names
         // through the bean property matcher, which createContextual would

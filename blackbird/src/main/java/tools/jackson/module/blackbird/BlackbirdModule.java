@@ -212,6 +212,11 @@ public class BlackbirdModule extends JacksonModule
     @Override
     public void setupModule(SetupContext context)
     {
+        // [modules-base#191] Since 2.16, Native image detection 
+        if (NativeImageUtil.isInNativeImage())
+        {
+            return;
+        }
         // Next to a prebaked module (registered before or after), nothing.
         if (context.getOwner() instanceof MapperBuilder<?, ?> builder) {
             boolean[] prebaked = { false };
@@ -219,11 +224,6 @@ public class BlackbirdModule extends JacksonModule
             if (prebaked[0]) {
                 return;
             }
-        }
-        // [modules-base#191] Since 2.16, Native image detection 
-        if (NativeImageUtil.isInNativeImage())
-        {
-            return;
         }
         if (!ClassFileEmitters.available()) {
             // Discovery finds the jar wherever it is on the path, also where
