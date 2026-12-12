@@ -25,7 +25,6 @@ import tools.jackson.databind.ser.std.NullSerializer;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
-import tools.jackson.module.blackbird.codegen.WriterCodegen;
 import tools.jackson.module.blackbird.codegen.WriterCodegen.GenWProp;
 import tools.jackson.module.blackbird.codegen.WriterCodegen.WKind;
 import tools.jackson.module.blackbird.codegen.MemberHandles;
@@ -135,7 +134,7 @@ final class BBWriterFactory
         List<GenWProp> props = new ArrayList<>();
         for (Iterator<PropertyWriter> it = delegate.properties(); it.hasNext(); ) {
             PropertyWriter writer = it.next();
-            props.add((staticCodecs == null) ? classify(writer) : classifyStatic(writer, beanClass));
+            props.add(staticCodecs.linksStatically() ? classifyStatic(writer, beanClass) : classify(writer));
         }
         if (props.isEmpty()) {
             return gate("no props");
@@ -145,14 +144,9 @@ final class BBWriterFactory
         // the generated serializeWithType does not model; such beans keep the
         // base class's whole-call forwarding for typed writes.
         boolean nativePolyWrites = !hasTypeId;
-        if (staticCodecs != null) {
-            // STATIC: the writer from staticCodecs, or null (stock).
-            return WriterCodegen.provide(staticCodecs, beanClass, props, delegate,
-                    viewStrategy(beanProps, filtered, props, includeByDefault),
-                    includeByDefault, nativePolyWrites);
-        }
-        // null when the writer would be too large to JIT-compile.
-        return WriterCodegen.generate(beanClass, props, delegate,
+        // STATIC: the writer from staticCodecs, or null (stock). HIDDEN: null
+        // when the writer would be too large to JIT-compile.
+        return staticCodecs.writer(beanClass, props, delegate,
                 viewStrategy(beanProps, filtered, props, includeByDefault), includeByDefault,
                 nativePolyWrites);
     }

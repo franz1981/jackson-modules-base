@@ -7,10 +7,19 @@ import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.function.Supplier;
 
+import tools.jackson.core.sym.PropertyNameMatcher;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.deser.bean.BeanDeserializerBase;
+import tools.jackson.databind.deser.bean.BeanPropertyMap;
+import tools.jackson.databind.ser.bean.BeanSerializerBase;
 import tools.jackson.databind.util.NativeImageUtil;
 import tools.jackson.module.blackbird.PrebakedCodecs.Direction;
+import tools.jackson.module.blackbird.codegen.ReaderCodegen.Construction;
+import tools.jackson.module.blackbird.codegen.ReaderCodegen.GenProp;
+import tools.jackson.module.blackbird.codegen.ReaderCodegen.ViewStrategy;
+import tools.jackson.module.blackbird.codegen.WriterCodegen.GenWProp;
 import tools.jackson.module.blackbird.internal.ClassDataBootstrap;
 import tools.jackson.module.blackbird.internal.CodecArguments;
 import tools.jackson.module.blackbird.internal.GeneratedBuilderBase;
@@ -33,6 +42,66 @@ public interface StaticCodecs
 {
     /** The codec of the plan (an instance of its class), or null: the bean stays stock. */
     Object codec(Plan plan) throws ReflectiveOperationException;
+
+    /** False in HIDDEN linkage. */
+    default boolean linksStatically() {
+        return true;
+    }
+
+    /** The bean's writer, or null: the bean stays stock. */
+    default ValueSerializer<Object> writer(Class<?> beanClass, List<GenWProp> props,
+            BeanSerializerBase fallback, ViewStrategy views, boolean includeByDefault,
+            boolean nativePolyWrites) throws ReflectiveOperationException {
+        return WriterCodegen.provide(this, beanClass, props, fallback, views, includeByDefault,
+                nativePolyWrites);
+    }
+
+    /** The bean's reader, or null: the bean stays stock. */
+    default ValueDeserializer<Object> reader(Class<?> beanClass, List<GenProp> props,
+            PropertyNameMatcher matcher, int[] matchArms, BeanDeserializerBase source,
+            BeanPropertyMap beanProps, Construction construction, boolean injectables,
+            ViewStrategy views, String[] localNames) throws ReflectiveOperationException {
+        return ReaderCodegen.provide(this, beanClass, props, matcher, matchArms, source,
+                beanProps, construction, injectables, views, localNames);
+    }
+
+    /**
+     * HIDDEN linkage: codecs generated and defined at run time. Only the
+     * modifiers' no-argument constructors create one, so that no code
+     * reachable from a module in STATIC linkage calls the generators, the
+     * emitters or a class definer.
+     */
+    final class Hidden implements StaticCodecs, java.io.Serializable
+    {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Object codec(Plan plan) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean linksStatically() {
+            return false;
+        }
+
+        @Override
+        public ValueSerializer<Object> writer(Class<?> beanClass, List<GenWProp> props,
+                BeanSerializerBase fallback, ViewStrategy views, boolean includeByDefault,
+                boolean nativePolyWrites) throws ReflectiveOperationException {
+            return WriterCodegen.generate(beanClass, props, fallback, views, includeByDefault,
+                    nativePolyWrites);
+        }
+
+        @Override
+        public ValueDeserializer<Object> reader(Class<?> beanClass, List<GenProp> props,
+                PropertyNameMatcher matcher, int[] matchArms, BeanDeserializerBase source,
+                BeanPropertyMap beanProps, Construction construction, boolean injectables,
+                ViewStrategy views, String[] localNames) throws ReflectiveOperationException {
+            return ReaderCodegen.generate(beanClass, props, matcher, matchArms, source,
+                    beanProps, construction, injectables, views, localNames);
+        }
+    }
 
     // Generated code names only the JDK's classes, its own, those of the
     // linked members, and these. Descs.of refuses a non-JDK class not listed;
@@ -61,6 +130,12 @@ public interface StaticCodecs
             CodecArguments.class, ClassDataBootstrap.class, GeneratedBuilderBase.class,
             GeneratedReaderBase.class, GeneratedWriterBase.class, WriteHelpers.class);
 
+    // Not a Supplier: only emitClass calls it, so that a codec lookup, which
+    // never does, reaches no emitter.
+    interface Emitter {
+        byte[] emit();
+    }
+
     /**
      * A codec as Blackbird plans it: the key covers everything the class
      * bytes depend on, and the class name carries the bean name and a digest
@@ -68,12 +143,12 @@ public interface StaticCodecs
      * the declaring classes and descriptor types of its members).
      */
     record Plan(Class<?> beanClass, Direction direction, String key, String className,
-            Supplier<byte[]> emitter, CodecArguments args, Class<?> base,
+            Emitter emitter, CodecArguments args, Class<?> base,
             Collection<Class<?>> linked)
     {
         /** The class bytes, or null when a method would be over the size limit. */
         public byte[] emitClass() {
-            byte[] bytes = emitter.get();
+            byte[] bytes = emitter.emit();
             if (bytes != null) {
                 CodegenDump.dump(className, bytes);
             }

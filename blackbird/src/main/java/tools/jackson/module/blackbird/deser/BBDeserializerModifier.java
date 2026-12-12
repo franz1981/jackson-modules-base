@@ -25,13 +25,13 @@ public class BBDeserializerModifier extends ValueDeserializerModifier
 {
     private static final long serialVersionUID = 1L;
 
-    // Null: HIDDEN linkage (generate); otherwise the source of STATIC codecs
+    // StaticCodecs.Hidden: HIDDEN linkage (generate); otherwise the source of STATIC codecs
     private final StaticCodecs _staticCodecs;
 
     // Member access rides databind's own fixAccess (see MemberHandles), so
     // no lookup is needed.
     public BBDeserializerModifier() {
-        _staticCodecs = null;
+        _staticCodecs = new StaticCodecs.Hidden();
     }
 
     public BBDeserializerModifier(StaticCodecs staticCodecs) {

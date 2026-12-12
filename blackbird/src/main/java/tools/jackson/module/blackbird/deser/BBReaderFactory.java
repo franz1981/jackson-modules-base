@@ -35,7 +35,6 @@ import tools.jackson.module.blackbird.codegen.StaticCodecs;
 import tools.jackson.module.blackbird.codegen.CodegenDebug;
 import tools.jackson.module.blackbird.codegen.CodegenFallbacks;
 import tools.jackson.module.blackbird.codegen.MemberHandles;
-import tools.jackson.module.blackbird.codegen.ReaderCodegen;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.Construction;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.GenProp;
 import tools.jackson.module.blackbird.codegen.ReaderCodegen.Kind;
@@ -187,7 +186,7 @@ final class BBReaderFactory
         if (delegate.getValueInstantiator().getClass() == StdValueInstantiator.class
                 && delegate.getValueInstantiator().getDefaultCreator()
                         instanceof AnnotatedConstructor ac) {
-            if (staticCodecs != null) {
+            if (staticCodecs.linksStatically()) {
                 // STATIC: new + invokespecial, when linkable.
                 Link ctor = StaticLinkage.constructor(ac.getAnnotated(), beanClass);
                 if (ctor != null) {
@@ -228,7 +227,7 @@ final class BBReaderFactory
         if (build.getParameterCount() != 0) {
             return gate("builder shape");
         }
-        if (staticCodecs != null) {
+        if (staticCodecs.linksStatically()) {
             // STATIC: a direct call, or HIDDEN's gate on an access failure.
             // databind builds no builder for a primitive value type (no boxing).
             Link buildLink = StaticLinkage.getter(build, builderClass);
@@ -247,7 +246,7 @@ final class BBReaderFactory
         }
         return generateWithStockMatcher(delegate, ctxt, builderClass, stock,
                 Construction.builder(delegate.getValueInstantiator(), buildMH), declaresViews,
-                builderClass, null);
+                builderClass, staticCodecs);
     }
 
     // POJO and builder codecs reuse the stock name matcher: the bean
@@ -273,7 +272,7 @@ final class BBReaderFactory
             if (prop.getMetadata().getMergeInfo() != null) {
                 return gate("merge prop " + prop.getName());
             }
-            props.add(staticCodecs != null ? classifyStatic(prop, beanClass, builderClass)
+            props.add(staticCodecs.linksStatically() ? classifyStatic(prop, beanClass, builderClass)
                     : builderClass == null ? classify(prop)
                     : classifyBuilder(prop, builderClass));
         }
@@ -281,12 +280,7 @@ final class BBReaderFactory
         if (matchArms == null) {
             return gate("matcher layout");
         }
-        if (staticCodecs != null) {
-            return ReaderCodegen.provide(staticCodecs, beanClass, props, beanProps.getNameMatcher(),
-                    matchArms, delegate, beanProps, construction, stock.injectables(),
-                    viewStrategy(ctxt, delegate, props, declaresViews), null);
-        }
-        return ReaderCodegen.generate(beanClass, props, beanProps.getNameMatcher(), matchArms,
+        return staticCodecs.reader(beanClass, props, beanProps.getNameMatcher(), matchArms,
                 delegate, beanProps, construction, stock.injectables(),
                 viewStrategy(ctxt, delegate, props, declaresViews), null);
     }
@@ -406,7 +400,7 @@ final class BBReaderFactory
         }
         MethodHandle recordCtor = null;
         Link recordLink = null;
-        if (staticCodecs != null) {
+        if (staticCodecs.linksStatically()) {
             // STATIC: new + invokespecial, or HIDDEN's gate on an access failure.
             recordLink = StaticLinkage.constructor(ctor.getAnnotated(), beanClass);
             if (recordLink == null) {
@@ -433,7 +427,7 @@ final class BBReaderFactory
             ValueDeserializer<?> child = null;
             if (prop.getValueTypeDeserializer() != null) {
                 kind = Kind.STOCK;
-            } else if ((staticCodecs != null)
+            } else if (staticCodecs.linksStatically()
                     ? valueDeser instanceof BeanDeserializerBase && !compType.isPrimitive()
                     : isCodec(valueDeser)) {
                 kind = Kind.CHILD;
@@ -444,7 +438,7 @@ final class BBReaderFactory
                 kind = scalarKind(prop.getType().getRawClass());
                 if (kind == null || valueDeser == null
                         || valueDeser.getClass() != STOCK_SCALAR_DESERS.get(kind)
-                        || (staticCodecs != null && !deserializerFits(kind, valueDeser,
+                        || (staticCodecs.linksStatically() && !deserializerFits(kind, valueDeser,
                                 prop.getType().getRawClass()))) {
                     kind = Kind.STOCK;
                 }
@@ -457,14 +451,10 @@ final class BBReaderFactory
         BeanPropertyMap beanProps = stock.beanProperties();
         beanProps.initMatcher(ctxt.tokenStreamFactory());
         RecordNames names = recordNames(ctxt, creator, beanProps, props);
-        if (staticCodecs != null) {
-            return ReaderCodegen.provide(staticCodecs, beanClass, props, names.matcher(),
-                    names.matchArms(), delegate, beanProps,
-                    new Construction(Mode.RECORD, null, null, recordLink), false,
-                    viewStrategy(ctxt, delegate, props, declaresViews), localNames);
-        }
-        return ReaderCodegen.generate(beanClass, props, names.matcher(), names.matchArms(),
-                delegate, beanProps, Construction.record(recordCtor), false,
+        return staticCodecs.reader(beanClass, props, names.matcher(), names.matchArms(),
+                delegate, beanProps, (recordLink != null)
+                        ? new Construction(Mode.RECORD, null, null, recordLink)
+                        : Construction.record(recordCtor), false,
                 viewStrategy(ctxt, delegate, props, declaresViews), localNames);
     }
 
