@@ -2,6 +2,7 @@ package tools.jackson.module.blackbird;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodHandles.Lookup;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -101,17 +102,18 @@ public class BlackbirdModule extends JacksonModule
      * through the given class loader, which the module keeps: for codecs that
      * the beans' own loaders do not see. A class it returns under a codec's
      * name serves that bean's values, so give only a loader whose classes the
-     * application trusts.
+     * application trusts. On the module path, a codec class must be defined by
+     * that loader itself, not by a parent: Blackbird exports the internal
+     * package that codec classes extend to that loader's unnamed module only.
      *
      * @since 3.4
      */
     public static BlackbirdModule withPrebakedCodecs(ClassLoader codecLoader) {
         return new BlackbirdModule(PrebakedCodecs.shipped(
-                java.util.Objects.requireNonNull(codecLoader, "codecLoader")));
+                Objects.requireNonNull(codecLoader, "codecLoader")));
     }
 
-    // Read back as withPrebakedCodecs(), whichever form was written: a stream
-    // names no class loader, and reading takes none from the thread.
+    // Read back as withPrebakedCodecs(), whichever form was written: a stream names no loader.
     private Object writeReplace() {
         return (_codecs != null) ? new Prebaked() : this;
     }

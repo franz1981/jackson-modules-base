@@ -34,8 +34,9 @@ public interface StaticCodecs
     /** The codec of the plan (an instance of its class), or null: the bean stays stock. */
     Object codec(Plan plan) throws ReflectiveOperationException;
 
-    // Every class but the bean's and the JDK's that generated code can name:
-    // the emitters name classes only through Descs.of, which refuses others.
+    // Generated code names only the JDK's classes, its own, those of the
+    // linked members, and these. Descs.of refuses a non-JDK class not listed;
+    // members' classes and names given to ClassDesc.of do not pass through it.
     List<Class<?>> NAMED = List.of(tools.jackson.core.JsonGenerator.class,
             tools.jackson.core.JsonParser.class, tools.jackson.core.JsonToken.class,
             tools.jackson.core.SerializableString.class,
